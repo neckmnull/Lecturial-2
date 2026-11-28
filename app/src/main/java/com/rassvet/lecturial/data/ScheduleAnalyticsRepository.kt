@@ -49,13 +49,15 @@ class ScheduleAnalyticsRepository(
         end: LocalDate,
         today: LocalDate,
         remote: ScheduleRemoteDataSource = searchRemote,
+        /** How old a cached current or future week may be (six hours when null); 0 loads it from the site. */
+        currentMaxAge: Long? = null,
         onWeekReady: suspend () -> Unit = {},
     ): List<ScheduleEvent> {
         val dao = database.scheduleDao()
         val now = nowMillis()
         val stale = weekStartsOf(start..end).filter { weekStart ->
             val cache = dao.weekCache(key, weekStart.toString())
-            val maxAge = if (weekStart.plusDays(6).isBefore(today)) PAST_WEEK_MAX_AGE else CURRENT_WEEK_MAX_AGE
+            val maxAge = if (weekStart.plusDays(6).isBefore(today)) PAST_WEEK_MAX_AGE else currentMaxAge ?: CURRENT_WEEK_MAX_AGE
             val fresh = cache != null && now - cache.updatedAtMillis < maxAge
             if (fresh) onWeekReady()
             !fresh

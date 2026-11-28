@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Maneuver icons are looked up by name (NaviScreen.iconRes), so the release shrinker keeps them all. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@drawable/ya_*" />

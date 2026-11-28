@@ -258,7 +258,6 @@ class ReadmeScreenshots {
                     ),
                     plans = listOf(deadline),
                     now = wednesday.atTime(7, 30),
-                    fixedDate = wednesday,
                 )
             }
         }

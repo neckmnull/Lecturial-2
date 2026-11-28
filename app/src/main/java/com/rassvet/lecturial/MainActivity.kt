@@ -24,6 +24,8 @@ import com.rassvet.lecturial.data.network.isSameAppUpdate
 import com.rassvet.lecturial.notify.LessonAlerts
 import com.rassvet.lecturial.model.AppUpdateState
 import com.rassvet.lecturial.ui.LecturialApp
+import com.rassvet.lecturial.ui.TutorActions
+import androidx.compose.runtime.remember
 import com.rassvet.lecturial.ui.ScheduleViewModel
 import com.rassvet.lecturial.ui.theme.LecturialTheme
 import com.rassvet.lecturial.ui.OpenLessonRequest
@@ -111,6 +113,14 @@ class MainActivity : ComponentActivity() {
                     onGroupSelected = viewModel::selectGroup,
                     onTeacherSelected = viewModel::selectTeacher,
                     onSearchModeChanged = viewModel::setSearchMode,
+                    tutorActions = remember(viewModel) {
+                        TutorActions(
+                            unlock = viewModel::unlockTutor,
+                            openPicker = viewModel::setTutorSearch,
+                            setGroups = viewModel::setTutorGroups,
+                            selectGroup = viewModel::selectTutorGroup,
+                        )
+                    },
                     onGroupSearchQueryChanged = viewModel::setGroupSearchQuery,
                     onGroupsRetry = { viewModel.requestGroups() },
                     onLanguageTeacherSelected = viewModel::selectLanguageTeacher,

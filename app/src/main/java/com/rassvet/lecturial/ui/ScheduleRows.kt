@@ -8,6 +8,7 @@ import com.rassvet.lecturial.model.ScheduleDay
 import com.rassvet.lecturial.model.ScheduleEvent
 import com.rassvet.lecturial.model.ScheduleWeek
 import com.rassvet.lecturial.model.displayAddress
+import com.rassvet.lecturial.model.campusRouteQuery
 import com.rassvet.lecturial.model.displayComment
 import com.rassvet.lecturial.model.displayEventType
 import com.rassvet.lecturial.model.isExtracurricular
@@ -23,6 +24,8 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import com.rassvet.lecturial.model.LksMark
+import com.rassvet.lecturial.data.wiki.WikiNote
+import com.rassvet.lecturial.data.wiki.forPair
 import com.rassvet.lecturial.model.lksMarkFor
 
 private val ru = Locale.forLanguageTag("ru")
@@ -102,6 +105,14 @@ internal sealed class ScheduleRow {
         val teachersIsGroup: Boolean = false,
         /** The personal account's journal entry: grade, attendance, topic, homework. */
         val lks: LksMark? = null,
+        /** Notes of this pair on Сириус Wiki; a tap opens them. */
+        val notes: List<WikiNote> = emptyList(),
+        /** What the campus navigator is asked for to lead to the room; null once the pair is over. */
+        val route: String? = null,
+        /** The pair's day, for its details. */
+        val date: java.time.LocalDate? = null,
+        /** The link to join an online pair. */
+        val onlineUrl: String? = null,
     ) : ScheduleRow() {
         override val key = "lesson-$eventId"
         override val contentType = "lesson"
@@ -132,6 +143,7 @@ internal fun buildScheduleRows(
     plans: List<StudyPlan>,
     teacherMode: Boolean = false,
     lksMarks: List<LksMark> = emptyList(),
+    wikiNotes: List<WikiNote> = emptyList(),
 ): List<ScheduleRow> {
     val rows = ArrayList<ScheduleRow>(96)
     val marksByDay = lksMarks.groupBy { it.date }
@@ -175,7 +187,7 @@ internal fun buildScheduleRows(
         if (days.isEmpty()) {
             rows += ScheduleRow.EmptyWeek(start)
         } else {
-            rows.addDays(days, weekPlans, today, now, live, startSeparated = false, aliases = aliases, teacherMode = teacherMode, lksMarks = marksByDay)
+            rows.addDays(days, weekPlans, today, now, live, startSeparated = false, aliases = aliases, teacherMode = teacherMode, lksMarks = marksByDay, wikiNotes = wikiNotes)
             if (scheduleWeek.days.all { it.events.isEmpty() } && weekPlans.isEmpty()) {
                 rows += ScheduleRow.EmptyWeek(start)
             }
@@ -297,6 +309,7 @@ private fun ArrayList<ScheduleRow>.addDays(
     aliases: Map<String, String>,
     teacherMode: Boolean = false,
     lksMarks: Map<LocalDate, List<LksMark>> = emptyMap(),
+    wikiNotes: List<WikiNote> = emptyList(),
 ) {
     days.forEachIndexed { dayIndex, day ->
         val isToday = day.date == today
@@ -353,6 +366,13 @@ private fun ArrayList<ScheduleRow>.addDays(
                     lks = lksMarks[day.date]?.let { marks ->
                         lksMarkFor(marks, day.date, event.discipline, event.type, parseMinutes(event.startTime))
                     },
+                    notes = wikiNotes.forPair(day.date, event.discipline),
+                    route = campusRouteQuery(event.classroom)?.takeIf {
+                        val end = parseMinutes(event.endTime) ?: return@takeIf true
+                        day.date.atStartOfDay().plusMinutes(end.toLong()).isAfter(now)
+                    },
+                    date = day.date,
+                    onlineUrl = event.onlineUrl?.trim()?.takeIf { it.startsWith("https://") || it.startsWith("http://") },
                 ),
             )
             val next = (timeline.getOrNull(index + 1) as? DayScheduleItem.Lesson)?.event

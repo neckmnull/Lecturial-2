@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.animation.core.spring
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.rounded.DateRange
@@ -76,8 +78,8 @@ data class OpenLessonRequest(val key: Long, val date: LocalDate, val eventId: St
     val rowKey: String get() = "lesson-$date-$eventId"
 }
 
-internal enum class SettingsDestination { LanguageTeacher, Appearance, Widget, Names, Extracurricular, Outlook, GoogleCalendar, Testing, About, Privacy }
-internal enum class MainSection { Schedule, Study, Plans, Statistics, Settings }
+internal enum class SettingsDestination { LanguageTeacher, Appearance, Widget, Names, Extracurricular, Outlook, GoogleCalendar, Testing, About, Privacy, Guide }
+internal enum class MainSection { Schedule, Study, Plans, Statistics, Navigator, Settings }
 internal enum class AppearanceSection { Settings, BuiltInEditor, CustomEditor }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -142,6 +144,7 @@ fun LecturialApp(
     onInstallUpdate: (AppUpdateState.ReadyToInstall) -> Unit = {},
     onTeacherSelected: (TeacherInfo) -> Unit = {},
     onSearchModeChanged: (ScheduleSearchMode) -> Unit = {},
+    tutorActions: TutorActions = TutorActions(),
 ) {
     var returnToGroups by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
@@ -153,7 +156,11 @@ fun LecturialApp(
         if (!state.isStarting && firstRun == null) firstRun = needsSetup()
     }
     LaunchedEffect(firstRun) {
-        if (firstRun == false) FirstRun.markDone(context)
+        if (firstRun == false) {
+            FirstRun.markDone(context)
+            // Not right after setting up: the micro-guide's first tip comes the day after.
+            MicroGuide.start(context, LocalDate.now(com.rassvet.lecturial.model.UniversityZone))
+        }
     }
     var seenReplays by rememberSaveable { mutableIntStateOf(FirstRun.replays) }
     LaunchedEffect(FirstRun.replays) {
@@ -203,6 +210,7 @@ fun LecturialApp(
                     onGroupSelected = onGroupSelected,
                     onTeacherSelected = onTeacherSelected,
                     onSearchModeChanged = onSearchModeChanged,
+                    tutorActions = tutorActions,
                     onLanguageTeacherSelected = onLanguageTeacherSelected,
                     onRetry = onRetry,
                     onAppThemeSelected = onAppThemeSelected,
@@ -223,6 +231,12 @@ fun LecturialApp(
                         onTeacherSelected(teacher)
                     },
                     onSearchModeChanged = onSearchModeChanged,
+                    tutorActions = tutorActions.copy(
+                        setGroups = { groups ->
+                            returnToGroups = false
+                            tutorActions.setGroups(groups)
+                        },
+                    ),
                 )
                 3 -> LanguageTeacherSelectionScreen(
                     state = state,
@@ -297,6 +311,7 @@ fun LecturialApp(
                         onInstallUpdate,
                         onTeacherSelected = onTeacherSelected,
                         onSearchModeChanged = onSearchModeChanged,
+                        tutorActions = tutorActions,
                         openUpdatesKey = openUpdatesKey,
                         openStudyKey = openStudyKey,
                         openOutlookKey = openOutlookKey,
@@ -319,6 +334,8 @@ internal fun LecturialBottomBar(
     showStatistics: Boolean,
     onStudy: () -> Unit = {},
     showStudy: Boolean = false,
+    onNavigator: () -> Unit = {},
+    showNavigator: Boolean = false,
 ) {
     NavigationBar(
         modifier = Modifier
@@ -357,6 +374,15 @@ internal fun LecturialBottomBar(
                 selectedIcon = StatisticsIconFilled,
                 icon = StatisticsIconOutlined,
                 label = "Статистика",
+            )
+        }
+        if (showNavigator) {
+            BottomBarItem(
+                selected = selectedSection == MainSection.Navigator,
+                onClick = onNavigator,
+                selectedIcon = Icons.Filled.Place,
+                icon = Icons.Outlined.Place,
+                label = "Навигатор",
             )
         }
         BottomBarItem(

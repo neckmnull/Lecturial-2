@@ -62,6 +62,9 @@ class LecturialApplication : Application() {
     val lks by lazy { LksRepository(this) }
     val dayPlanner by lazy { DayPlannerStore(this) }
 
+    /** Notes of the ИОП-ИТ groups' past pairs on Сириус Wiki. */
+    val wiki by lazy { com.rassvet.lecturial.data.wiki.SiriusWiki(File(filesDir, "wiki")) }
+
     override fun onCreate() {
         super.onCreate()
         TodayScheduleWidget.updateAll(this)
@@ -69,5 +72,6 @@ class LecturialApplication : Application() {
         DeadlineAlerts.sync(this)
         UpdateNotifier.schedule(this)
         UpdateNotifier.check(this, minInterval = UpdateNotifier.START_INTERVAL)
+        com.rassvet.lecturial.notify.TutorScheduleWatch.sync(this)
     }
 }

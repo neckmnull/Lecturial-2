@@ -31,6 +31,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
         val complete = { if (remaining.decrementAndGet() == 0) pendingResult.finish() }
         LessonAlerts.sync(context, complete)
         DeadlineAlerts.sync(context, complete)
+        // Not held by the boot broadcast: loading the tutor's groups can take longer than it allows.
+        TutorScheduleWatch.sync(context)
     }
 }
 

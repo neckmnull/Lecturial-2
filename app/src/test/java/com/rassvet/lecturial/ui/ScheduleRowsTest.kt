@@ -38,4 +38,19 @@ class ScheduleRowsTest {
         assertEquals("сегодня • 2 пары", headerFor(listOf(event("a", "Физика", "Лекция"), event("b", "Химия", "Практика"), tutorHour)))
         assertEquals("сегодня • нет пар", headerFor(listOf(tutorHour)))
     }
+
+    @Test
+    fun `a pair leads to its room with the navigator until it is over`() {
+        val inAlpha = event("a", "Физика", "Лекция").copy(classroom = "1-14-19.Альфа 4.1 (Основной)")
+        val online = event("b", "Химия", "Практика").copy(startTime = "10:20", endTime = "11:40", classroom = "Дистанционно")
+        val week = ScheduleWeek("ИОП-ИТ-26/1", monday, (0L..6L).map { ScheduleDay(monday.plusDays(it), if (it == 0L) listOf(inAlpha, online) else emptyList()) })
+        fun routes(hour: Int, minute: Int) =
+            buildScheduleRows(listOf(week), null, null, monday, null, null, week.group, monday, monday.atTime(hour, minute), emptyMap(), emptyList())
+                .filterIsInstance<ScheduleRow.Lesson>().map { it.route }
+
+        assertEquals(listOf("α4.1", null), routes(8, 0))
+        // During the pair it still leads there; once it ends, no more.
+        assertEquals(listOf("α4.1", null), routes(10, 0))
+        assertEquals(listOf(null, null), routes(10, 5))
+    }
 }

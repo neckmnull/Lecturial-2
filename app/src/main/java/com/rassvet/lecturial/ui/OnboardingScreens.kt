@@ -78,6 +78,23 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import com.rassvet.lecturial.model.isForeignLanguage
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.launch
+
+/** What the role picker and the schedule's group switcher do for tutors. */
+data class TutorActions(
+    val unlock: suspend (String) -> Boolean = { false },
+    val openPicker: () -> Unit = {},
+    val setGroups: (List<String>) -> Unit = {},
+    val selectGroup: (String) -> Unit = {},
+)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -173,17 +190,25 @@ internal fun GroupSelectionScreen(
     onGroupSelected: (String) -> Unit,
     onTeacherSelected: (TeacherInfo) -> Unit = {},
     onSearchModeChanged: (ScheduleSearchMode) -> Unit = {},
+    tutorActions: TutorActions = TutorActions(),
 ) {
     val teacherSearch = state.searchMode == ScheduleSearchMode.Teacher
+    val tutorSearch = state.tutorSearch
     var selectedGroup by remember { mutableStateOf<String?>(null) }
     var selectedTeacher by remember { mutableStateOf<TeacherInfo?>(null) }
+    // Kept while the search changes, so a tutor can look up the groups one by one.
+    var tutorPicks by remember(state.tutorGroups) { mutableStateOf(state.tutorGroups) }
     LaunchedEffect(state.availableGroups) {
         if (selectedGroup !in state.availableGroups) selectedGroup = null
     }
     LaunchedEffect(state.availableTeachers) {
         if (selectedTeacher !in state.availableTeachers) selectedTeacher = null
     }
-    val hasSelection = if (teacherSearch) selectedTeacher != null else selectedGroup != null
+    val hasSelection = when {
+        tutorSearch -> tutorPicks.isNotEmpty()
+        teacherSearch -> selectedTeacher != null
+        else -> selectedGroup != null
+    }
     val nothingLoaded = if (teacherSearch) state.availableTeachers.isEmpty() else state.availableGroups.isEmpty()
     val buttonSpace = ButtonDefaults.MediumContainerHeight + 32.dp
     val typing = WindowInsets.isImeVisible
@@ -216,22 +241,26 @@ internal fun GroupSelectionScreen(
         Text("Привет!", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(2.dp))
         Text(
-            if (teacherSearch) "Найдите себя в списке" else "Из какой ты группы?",
+            when {
+                tutorSearch -> "Какие группы вы ведёте?"
+                teacherSearch -> "Найдите себя в списке"
+                else -> "Из какой ты группы?"
+            },
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.SemiBold,
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            if (teacherSearch) {
-                "Покажем ваши пары во всех группах и напомним о них"
-            } else {
-                "Найди свою группу — дальше выбери преподавателя иностранного языка"
+            when {
+                tutorSearch -> "Отметьте все свои группы — между ними можно переключаться в расписании"
+                teacherSearch -> "Покажем ваши пары во всех группах и напомним о них"
+                else -> "Найди свою группу — дальше выбери преподавателя иностранного языка"
             },
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(16.dp))
-        ScheduleSearchModeButtons(mode = state.searchMode, onModeChanged = onSearchModeChanged)
+        ScheduleSearchModeButtons(state = state, onModeChanged = onSearchModeChanged, tutorActions = tutorActions)
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
             value = state.groupSearchQuery,
@@ -242,6 +271,14 @@ internal fun GroupSelectionScreen(
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         )
+        if (tutorSearch && tutorPicks.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Выбрано: ${tutorPicks.joinToString(", ")}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
         Spacer(Modifier.height(12.dp))
         when {
             state.isGroupsLoading && nothingLoaded ->
@@ -292,9 +329,12 @@ internal fun GroupSelectionScreen(
                 }
             }
             else -> state.availableGroups.forEach { group ->
-                val selected = selectedGroup == group
+                val selected = if (tutorSearch) group in tutorPicks else selectedGroup == group
                 Surface(
-                    onClick = { selectedGroup = group },
+                    onClick = {
+                        if (!tutorSearch) selectedGroup = group
+                        else tutorPicks = if (selected) tutorPicks - group else tutorPicks + group
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
@@ -318,7 +358,11 @@ internal fun GroupSelectionScreen(
         }
         Button(
             onClick = {
-                if (teacherSearch) selectedTeacher?.let(onTeacherSelected) else selectedGroup?.let(onGroupSelected)
+                when {
+                    tutorSearch -> tutorActions.setGroups(tutorPicks)
+                    teacherSearch -> selectedTeacher?.let(onTeacherSelected)
+                    else -> selectedGroup?.let(onGroupSelected)
+                }
             },
             enabled = hasSelection,
             modifier = Modifier
@@ -342,6 +386,7 @@ internal fun GroupSelectionScreen(
                 Text(
                     when {
                         selectionMade -> "Продолжить"
+                        tutorSearch -> "Отметьте свои группы"
                         teacherSearch -> "Выберите себя в списке"
                         else -> "Выбери группу"
                     },
@@ -361,13 +406,17 @@ internal fun GroupDropdown(
     onSelected: (String) -> Unit,
     onTeacherSelected: (TeacherInfo) -> Unit = {},
     onSearchModeChanged: (ScheduleSearchMode) -> Unit = {},
+    tutorActions: TutorActions = TutorActions(),
 ) {
     val teacherSearch = state.searchMode == ScheduleSearchMode.Teacher
     var expanded by remember { mutableStateOf(false) }
+    var askCode by remember { mutableStateOf(false) }
     Box {
         TextButton(
             onClick = {
                 expanded = true
+                // A tutor who looked at another role last time comes back to their groups.
+                if (state.isTutor) tutorActions.openPicker()
                 onRetry()
             },
             modifier = Modifier.semantics {
@@ -391,11 +440,21 @@ internal fun GroupDropdown(
                 modifier = Modifier.graphicsLayer { rotationZ = arrowRotation },
             )
         }
+        // The code is asked for over the screen, not inside the menu: a touch on the dialog would close the menu and the
+        // dialog with it. A right code opens the menu again on the tutor's groups.
+        if (askCode) {
+            TutorCodeDialog(
+                onUnlock = { code -> tutorActions.unlock(code).also { if (it) expanded = true } },
+                onDismiss = { askCode = false },
+            )
+        }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             ScheduleSearchModeButtons(
-                mode = state.searchMode,
+                state = state,
                 onModeChanged = onSearchModeChanged,
+                tutorActions = tutorActions,
                 modifier = Modifier.width(300.dp).padding(horizontal = 8.dp, vertical = 4.dp),
+                onAskCode = { expanded = false; askCode = true },
             )
             OutlinedTextField(
                 value = state.groupSearchQuery,
@@ -447,6 +506,18 @@ internal fun GroupDropdown(
                         onClick = { expanded = false; onTeacherSelected(teacher) },
                     )
                 }
+            } else if (state.tutorSearch) {
+                // A tutor ticks groups on and off; the menu stays open, and the last group can't be unticked.
+                state.availableGroups.forEach { group ->
+                    val picked = group in state.tutorGroups
+                    DropdownMenuItem(
+                        text = { Text(group) },
+                        leadingIcon = { Checkbox(checked = picked, onCheckedChange = null) },
+                        onClick = {
+                            tutorActions.setGroups(if (picked) state.tutorGroups - group else state.tutorGroups + group)
+                        },
+                    )
+                }
             } else {
                 state.availableGroups.forEach { group ->
                     DropdownMenuItem(
@@ -459,26 +530,97 @@ internal fun GroupDropdown(
     }
 }
 
-/** Student / teacher switch as an Expressive connected button group. */
+/** Student / teacher / tutor switch as an Expressive connected button group. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ScheduleSearchModeButtons(
-    mode: ScheduleSearchMode,
+    state: ScheduleUiState,
     onModeChanged: (ScheduleSearchMode) -> Unit,
+    tutorActions: TutorActions,
     modifier: Modifier = Modifier,
+    /** Asks for the code outside this composable (the settings menu would close over a dialog inside it). */
+    onAskCode: (() -> Unit)? = null,
 ) {
+    var askCode by remember { mutableStateOf(false) }
+    val roles = listOf("Студент", "Преподаватель", "Тьютор")
+    val checked = when {
+        state.tutorSearch -> 2
+        state.searchMode == ScheduleSearchMode.Teacher -> 1
+        else -> 0
+    }
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
     ) {
-        listOf(ScheduleSearchMode.Group to "Студент", ScheduleSearchMode.Teacher to "Преподаватель")
-            .forEachIndexed { index, (option, title) ->
-                ToggleButton(
-                    checked = mode == option,
-                    onCheckedChange = { onModeChanged(option) },
-                    modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
-                    shapes = connectedButtonShapes(index, 2),
-                ) { Text(title, maxLines = 1) }
-            }
+        roles.forEachIndexed { index, title ->
+            ToggleButton(
+                checked = index == checked,
+                onCheckedChange = {
+                    when (index) {
+                        0 -> onModeChanged(ScheduleSearchMode.Group)
+                        1 -> onModeChanged(ScheduleSearchMode.Teacher)
+                        else -> when {
+                            state.tutorUnlocked -> tutorActions.openPicker()
+                            onAskCode != null -> onAskCode()
+                            else -> askCode = true
+                        }
+                    }
+                },
+                // Widths follow the labels, so «Преподаватель» fits in the settings menu too.
+                modifier = Modifier.weight(title.length + 4f).semantics { role = Role.RadioButton },
+                shapes = connectedButtonShapes(index, roles.size),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+            ) { Text(title, maxLines = 1) }
+        }
     }
+    if (askCode) TutorCodeDialog(onUnlock = tutorActions.unlock, onDismiss = { askCode = false })
+}
+
+@Composable
+private fun TutorCodeDialog(onUnlock: suspend (String) -> Boolean, onDismiss: () -> Unit) {
+    var code by remember { mutableStateOf("") }
+    var checking by remember { mutableStateOf(false) }
+    var wrong by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun submit() {
+        if (checking || code.isBlank()) return
+        checking = true
+        scope.launch {
+            val accepted = onUnlock(code)
+            checking = false
+            if (accepted) onDismiss() else wrong = true
+        }
+    }
+    AlertDialog(
+        onDismissRequest = { if (!checking) onDismiss() },
+        title = { Text("Вход для тьютора") },
+        text = {
+            Column {
+                Text(
+                    "Тьютор видит расписание своих групп и всю статистику. Введите код тьютора.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it; wrong = false },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Код тьютора") },
+                    singleLine = true,
+                    enabled = !checking,
+                    isError = wrong,
+                    supportingText = if (wrong) ({ Text("Код не подошёл") }) else null,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = ::submit, enabled = !checking && code.isNotBlank()) {
+                if (checking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Войти")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !checking) { Text("Отмена") } },
+    )
 }

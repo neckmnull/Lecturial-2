@@ -24,6 +24,9 @@ import com.rassvet.lecturial.model.DeadlineReminder
 import com.rassvet.lecturial.model.AppUpdateState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.rassvet.lecturial.model.TutorAccess
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +49,12 @@ enum class ScheduleSearchMode { Group, Teacher }
 
 val ScheduleUiState.isTeacherMode: Boolean get() = ScheduleTarget.isTeacher(selectedGroup)
 
+/** A tutor watches one of [ScheduleUiState.tutorGroups]; the schedule key stays a plain group name. */
+val ScheduleUiState.isTutor: Boolean get() = tutorGroups.isNotEmpty()
+
+/** Teachers and tutors get the statistics and no student study tools. */
+val ScheduleUiState.isStaff: Boolean get() = isTeacherMode || isTutor
+
 val ScheduleUiState.scheduleLabel: String get() = ScheduleTarget.label(selectedGroup, scheduleTargetName)
 
 data class ScheduleUiState(
@@ -60,6 +69,12 @@ data class ScheduleUiState(
     /** Teacher's name when [selectedGroup] is a teacher key. */
     val scheduleTargetName: String? = null,
     val searchMode: ScheduleSearchMode = ScheduleSearchMode.Group,
+    /** Groups a tutor supervises; [selectedGroup] is one of them. Empty for students and teachers. */
+    val tutorGroups: List<String> = emptyList(),
+    /** The tutor code was accepted on this phone (or it already is a tutor's). */
+    val tutorUnlocked: Boolean = false,
+    /** The role picker is on «Тьютор»: groups are listed and picked several at a time. */
+    val tutorSearch: Boolean = false,
     val availableTeachers: List<TeacherInfo> = emptyList(),
     val languageTeacher: String? = null,
     val choosingLanguageTeacher: Boolean = false,
@@ -146,6 +161,10 @@ class ScheduleViewModel(
         viewModelScope.launch {
             val group = preferences.selectedGroup.first()
             val targetName = preferences.selectedTargetName.first()
+            // A tutor whose code was dropped in this release is a tutor no more: the groups and their watch go.
+            val tutorActive = TutorAccess.isActive(preferences.tutorId.first() ?: TutorAccess.SHARED)
+            if (!tutorActive && preferences.tutorGroups.first().isNotEmpty()) preferences.setTutorGroups(null)
+            val tutorGroups = preferences.tutorGroups.first().takeIf { tutorActive && group in it }.orEmpty()
             val savedTeacher = if (group == null) null else preferences.languageTeacher(group).first()
             val stripeColors = preferences.widgetStripeColors.first()
             val displayOptions = preferences.widgetDisplayOptions.first()
@@ -179,9 +198,13 @@ class ScheduleViewModel(
                     selectedGroup = group,
                     scheduleTargetName = targetName,
                     searchMode = if (ScheduleTarget.isTeacher(group)) ScheduleSearchMode.Teacher else ScheduleSearchMode.Group,
+                    tutorGroups = tutorGroups,
+                    tutorUnlocked = tutorGroups.isNotEmpty(),
+                    tutorSearch = tutorGroups.isNotEmpty(),
                     languageTeacher = savedTeacher,
-                    // Teachers see their own lessons, so the language-teacher filter doesn't apply.
-                    choosingLanguageTeacher = group != null && savedTeacher == null && !ScheduleTarget.isTeacher(group),
+                    // Teachers see their own lessons and tutors every teacher's, so the language-teacher filter doesn't apply.
+                    choosingLanguageTeacher = group != null && savedTeacher == null &&
+                        !ScheduleTarget.isTeacher(group) && tutorGroups.isEmpty(),
                     selectedDate = date,
                     weekStart = date.with(DayOfWeek.MONDAY),
                     isStarting = false,
@@ -231,6 +254,7 @@ class ScheduleViewModel(
         require(normalizedGroup.isNotEmpty())
         selectionJob?.cancel()
         selectionJob = viewModelScope.launch {
+            preferences.setTutorGroups(null)
             preferences.setSelectedGroup(normalizedGroup)
             preferences.setSelectedTargetName(null)
         }
@@ -239,6 +263,8 @@ class ScheduleViewModel(
             it.copy(
                 selectedGroup = normalizedGroup,
                 scheduleTargetName = null,
+                tutorGroups = emptyList(),
+                tutorSearch = false,
                 languageTeacher = null,
                 choosingLanguageTeacher = true,
                 selectedDate = date,
@@ -255,19 +281,65 @@ class ScheduleViewModel(
         loadCurrentWeek()
     }
 
-    fun selectTeacher(teacher: TeacherInfo) {
-        val key = ScheduleTarget.teacherKey(teacher.id)
+    fun selectTeacher(teacher: TeacherInfo) =
+        openWithoutLanguageStep(ScheduleTarget.teacherKey(teacher.id), teacher.name, tutorGroups = emptyList())
+
+    /** Checks the tutor code off the main thread; a right one switches the role picker to «Тьютор». */
+    suspend fun unlockTutor(code: String): Boolean {
+        val tutor = withContext(Dispatchers.Default) { TutorAccess.check(code) } ?: return false
+        preferences.setTutorId(tutor)
+        _state.update { it.copy(tutorUnlocked = true) }
+        setTutorSearch()
+        return true
+    }
+
+    /** Puts the role picker on «Тьютор», which lists groups; only once the code was accepted. */
+    fun setTutorSearch() {
+        val current = _state.value
+        if (!current.tutorUnlocked || current.tutorSearch) return
+        _state.update { it.copy(tutorSearch = true) }
+        if (current.searchMode != ScheduleSearchMode.Group) switchSearch(ScheduleSearchMode.Group)
+    }
+
+    /**
+     * Makes this phone a tutor's for [groups]. The open group stays when it is still among them,
+     * otherwise the first one opens. An empty list is ignored: a tutor leaves by picking another role.
+     */
+    fun setTutorGroups(groups: List<String>) {
+        val clean = groups.map(String::trim).filter(String::isNotEmpty).distinct()
+        if (clean.isEmpty()) return
+        val current = _state.value
+        if (current.isTutor && current.selectedGroup in clean) {
+            _state.update { it.copy(tutorGroups = clean) }
+            viewModelScope.launch { preferences.setTutorGroups(clean) }
+        } else {
+            openWithoutLanguageStep(clean.first(), null, clean)
+        }
+    }
+
+    /** The tutor's group switcher; tutors see every language teacher's lessons. */
+    fun selectTutorGroup(group: String) {
+        val current = _state.value
+        if (group !in current.tutorGroups || group == current.selectedGroup) return
+        openWithoutLanguageStep(group, null, current.tutorGroups)
+    }
+
+    /** Opens a teacher's or a tutor's group schedule, which skip the language-teacher step. */
+    private fun openWithoutLanguageStep(key: String, name: String?, tutorGroups: List<String>) {
         selectionJob?.cancel()
         selectionJob = viewModelScope.launch {
+            preferences.setTutorGroups(tutorGroups)
             preferences.setSelectedGroup(key)
-            preferences.setSelectedTargetName(teacher.name)
+            preferences.setSelectedTargetName(name)
             preferences.setLanguageTeacher(key, null)
         }
         val date = today()
         _state.update {
             it.copy(
                 selectedGroup = key,
-                scheduleTargetName = teacher.name,
+                scheduleTargetName = name,
+                tutorGroups = tutorGroups,
+                tutorSearch = tutorGroups.isNotEmpty(),
                 languageTeacher = "",
                 choosingLanguageTeacher = false,
                 selectedDate = date,
@@ -284,9 +356,13 @@ class ScheduleViewModel(
         loadCurrentWeek()
     }
 
-    /** Switches the onboarding/settings search between groups and teachers. */
+    /** Switches the onboarding/settings search between groups and teachers, leaving «Тьютор». */
     fun setSearchMode(mode: ScheduleSearchMode) {
-        if (_state.value.searchMode == mode) return
+        _state.update { it.copy(tutorSearch = false) }
+        if (_state.value.searchMode != mode) switchSearch(mode)
+    }
+
+    private fun switchSearch(mode: ScheduleSearchMode) {
         _state.update {
             it.copy(
                 searchMode = mode,

@@ -37,7 +37,7 @@ class AppSecurityTest {
             PackageManager.GET_ACTIVITIES or PackageManager.GET_RECEIVERS or PackageManager.GET_SERVICES or PackageManager.GET_PROVIDERS,
         )
         val open = listOfNotNull(info.activities, info.receivers, info.services, info.providers).flatMap { it.asList() }
-            .filter { it.exported && it.name.startsWith("com.rassvet.lecturial") }
+            .filter { it.exported && (it.name.startsWith("com.rassvet.lecturial") || it.name.startsWith("com.gmcnav.navi")) }
             .map { it.name }
             .toSet()
         val expected = setOf(
@@ -57,7 +57,8 @@ class AppSecurityTest {
         assertFalse("android.permission.VIBRATE" in requested)
         assertFalse("android.permission.WAKE_LOCK" in requested)
         assertFalse("android.permission.READ_EXTERNAL_STORAGE" in requested)
-        assertFalse("android.permission.ACCESS_FINE_LOCATION" in requested)
+        // The navigator needs the location only while it is open: never in the background.
+        assertFalse("android.permission.ACCESS_BACKGROUND_LOCATION" in requested)
         assertTrue("android.permission.REQUEST_INSTALL_PACKAGES" in requested)
     }
 

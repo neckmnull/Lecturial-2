@@ -245,6 +245,47 @@ fun upcomingPair(now: LocalDateTime, slots: List<PairSlot> = SiriusPairSlots): P
     return next to slots.first()
 }
 
+// ---------------------------------------------------------------------------------------
+// A tutor's groups
+
+/** What a group has on: the lessons running [now] ([running]), or else its next ones. */
+data class GroupNow(val running: Boolean, val lessons: List<ScheduleEvent>)
+
+/**
+ * Where a group is at [now]: the lessons running then, or else the next ones in [events]
+ * (parallel subgroups all listed, each in its own room); null when nothing is left.
+ */
+fun groupNowOrNext(events: List<ScheduleEvent>, now: LocalDateTime): GroupNow? {
+    val timed = events.mapNotNull { event ->
+        event.timeRange()?.let { (start, end) -> Triple(event, event.date.atTime(start), event.date.atTime(end)) }
+    }
+    // The same lesson listed twice (a site duplicate) shows once; subgroups differ by room or teacher.
+    fun List<Triple<ScheduleEvent, LocalDateTime, LocalDateTime>>.lessons() =
+        map { it.first }.distinctBy { listOf(it.startTime, it.discipline, it.classroom, it.teachers) }.sortedBy { it.classroom }
+    val running = timed.filter { (_, start, end) -> !start.isAfter(now) && end.isAfter(now) }
+    if (running.isNotEmpty()) return GroupNow(running = true, lessons = running.lessons())
+    val next = timed.map { it.second }.filter { it.isAfter(now) }.minOrNull() ?: return null
+    return GroupNow(running = false, lessons = timed.filter { it.second == next }.lessons())
+}
+
+/** A group's study day: pairs (parallel subgroups once), from when till when, windows between. */
+data class DayLoad(val date: LocalDate, val pairs: Int, val start: LocalTime?, val end: LocalTime?, val windows: Int)
+
+/** [DayLoad] of every day of [days], counted like [occupancyStats]: a window is a gap of an hour or more. */
+fun dayLoads(events: List<ScheduleEvent>, days: List<LocalDate>): List<DayLoad> {
+    val byDay = events.groupBy { it.date }
+    return days.map { date ->
+        val times = byDay[date].orEmpty().mapNotNull { it.timeRange() }.distinct().sortedBy { it.first }
+        DayLoad(
+            date = date,
+            pairs = times.size,
+            start = times.firstOrNull()?.first,
+            end = times.maxOfOrNull { it.second },
+            windows = times.zipWithNext().count { (a, b) -> ChronoUnit.MINUTES.between(a.second, b.first) >= 60 },
+        )
+    }
+}
+
 /** Specialist-degree ("специалитет") groups are the ИОП-ИТ ones, e.g. "ИОП-ИТ-26/1". */
 fun isSpecialistGroup(name: String): Boolean = name.trim().uppercase().startsWith("ИОП-ИТ")
 

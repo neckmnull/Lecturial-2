@@ -119,6 +119,7 @@ internal fun FirstRunSetup(
     onGroupSelected: (String) -> Unit,
     onTeacherSelected: (TeacherInfo) -> Unit,
     onSearchModeChanged: (ScheduleSearchMode) -> Unit,
+    tutorActions: TutorActions = TutorActions(),
     onLanguageTeacherSelected: (String?) -> Unit,
     onRetry: () -> Unit,
     onAppThemeSelected: (AppTheme) -> Unit,
@@ -130,7 +131,7 @@ internal fun FirstRunSetup(
     // Set when a group or teacher is picked here, so coming back to this step does not skip it.
     var picking by rememberSaveable { mutableStateOf(false) }
     var regroup by rememberSaveable { mutableStateOf(false) }
-    val steps = SetupStep.entries.filter { it != SetupStep.Account || !state.isTeacherMode }
+    val steps = SetupStep.entries.filter { it != SetupStep.Account || !state.isStaff }
     val chosen = state.selectedGroup != null && !state.choosingLanguageTeacher
     fun next() {
         steps.getOrNull(steps.indexOf(step) + 1)?.let { step = it } ?: onFinished()
@@ -203,13 +204,20 @@ internal fun FirstRunSetup(
                             onTeacherSelected(teacher)
                         },
                         onSearchModeChanged = onSearchModeChanged,
+                        tutorActions = tutorActions.copy(
+                            setGroups = { groups ->
+                                picking = true
+                                regroup = false
+                                tutorActions.setGroups(groups)
+                            },
+                        ),
                     )
                 }
                 SetupStep.Account -> AccountStep(onDone = ::next)
                 SetupStep.Notifications -> NotificationsStep(onNext = ::next)
                 SetupStep.Look -> LookStep(state, onAppThemeSelected, onDarkThemeChanged, onAppDisplayOptionsChanged, onNext = ::next)
                 SetupStep.Layout -> LayoutStep(state, onAppDisplayOptionsChanged, onNext = ::next)
-                SetupStep.Done -> DoneStep(teacher = state.isTeacherMode, onFinish = onFinished)
+                SetupStep.Done -> DoneStep(teacher = state.isStaff, onFinish = onFinished)
             }
         }
     }
