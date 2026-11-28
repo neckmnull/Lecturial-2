@@ -51,6 +51,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -90,6 +93,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.platform.LocalUriHandler
+import com.rassvet.lecturial.data.wiki.hasSiriusWiki
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.activity.compose.PredictiveBackHandler
@@ -107,6 +114,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.testTag
@@ -140,6 +148,12 @@ import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlin.math.abs
+import kotlin.math.sign
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material3.TextButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -211,6 +225,7 @@ internal fun ScheduleScreen(
     onInstallUpdate: (AppUpdateState.ReadyToInstall) -> Unit,
     onTeacherSelected: (TeacherInfo) -> Unit = {},
     onSearchModeChanged: (ScheduleSearchMode) -> Unit = {},
+    tutorActions: TutorActions = TutorActions(),
     openUpdatesKey: Long = 0L,
     openStudyKey: Long = 0L,
     openOutlookKey: Long = 0L,
@@ -266,10 +281,10 @@ internal fun ScheduleScreen(
     LaunchedEffect(openStudyKey) {
         if (openStudyKey > 0L) mainSection = MainSection.Study
     }
-    // Statistics is a teacher tool and Study a student's; switching mode leaves the other one.
-    LaunchedEffect(state.isTeacherMode) {
-        if (!state.isTeacherMode && mainSection == MainSection.Statistics) mainSection = MainSection.Schedule
-        if (state.isTeacherMode && mainSection == MainSection.Study) mainSection = MainSection.Schedule
+    // Statistics is a teacher's and tutor's tool and Study a student's; switching mode leaves the other one.
+    LaunchedEffect(state.isStaff) {
+        if (!state.isStaff && mainSection == MainSection.Statistics) mainSection = MainSection.Schedule
+        if (state.isStaff && mainSection == MainSection.Study) mainSection = MainSection.Schedule
     }
     LaunchedEffect(mainSection) {
         if (mainSection != MainSection.Settings) settingsSection = null
@@ -280,9 +295,43 @@ internal fun ScheduleScreen(
     BackHandler(enabled = mainSection == MainSection.Plans || mainSection == MainSection.Statistics || mainSection == MainSection.Study) {
         mainSection = MainSection.Schedule
     }
+    // The newcomer's guide for this role, and today's tip of the micro-guide (none on the day the app was set up).
+    val context = LocalContext.current
+    // The built-in navigator (a beta, Android 10 and later) has its own tab; «Как пройти» opens it with a route to the
+    // pair's room. Kept outside the tab transition: leaving the tab keeps the map and the route.
+    val navigatorBeta by (context.applicationContext as LecturialApplication).preferences.navigatorBeta.collectAsState(initial = false)
+    val campusNavigator = rememberCampusNavigator(enabled = navigatorBeta)
+    val campusRoute: ((String) -> Unit)? = remember(campusNavigator) {
+        campusNavigator?.let { navigator -> { room -> navigator.open(room); mainSection = MainSection.Navigator } }
+    }
+    // Turned off while open: back to the schedule.
+    LaunchedEffect(campusNavigator) {
+        if (campusNavigator == null && mainSection == MainSection.Navigator) mainSection = MainSection.Schedule
+    }
+    // Leaving the navigator first takes a picture of its map to slide out with the tab.
+    fun openSection(section: MainSection) {
+        val navigator = campusNavigator
+        if (navigator != null && mainSection == MainSection.Navigator && section != MainSection.Navigator) {
+            navigator.leave { mainSection = section }
+        } else {
+            mainSection = section
+        }
+    }
+    val guideTips = remember(state.isTeacherMode, state.isTutor, campusNavigator != null) {
+        guideTips(teacher = state.isTeacherMode, tutor = state.isTutor, navigator = campusNavigator != null)
+    }
+    val guideDay = state.now.toLocalDate()
+    var microTip by remember(guideDay, guideTips) { mutableStateOf(MicroGuide.tipIndex(context, guideDay, guideTips.size)) }
     // The personal account's journal: grades and attendance on the lessons, for students.
     val lksState by (LocalContext.current.applicationContext as LecturialApplication).lks.state.collectAsState()
-    val lksMarks = if (state.isTeacherMode) emptyList() else lksState.snapshot?.marks.orEmpty()
+    val lksMarks = if (state.isStaff) emptyList() else lksState.snapshot?.marks.orEmpty()
+    // Сириус Wiki keeps notes of the ИОП-ИТ groups' pairs: a pair with one opens it.
+    val wiki = (LocalContext.current.applicationContext as LecturialApplication).wiki
+    val wikiNotes by wiki.notes.collectAsState()
+    val pairNotes = if (hasSiriusWiki(state.selectedGroup)) wikiNotes else emptyList()
+    LaunchedEffect(state.selectedGroup) {
+        if (hasSiriusWiki(state.selectedGroup)) runCatching { wiki.refreshIfStale() }
+    }
     // Kept outside the tab transition: coming back to the schedule reuses the rows and the
     // scroll position instead of rebuilding the list and jumping to today a frame later.
     val scheduleRows = remember(
@@ -298,6 +347,7 @@ internal fun ScheduleScreen(
         state.lessonAliases,
         state.studyPlans,
         lksMarks,
+        pairNotes,
     ) {
         buildScheduleRows(
             scheduleWeeks = state.scheduleWeeks,
@@ -313,6 +363,7 @@ internal fun ScheduleScreen(
             aliases = state.lessonAliases,
             plans = state.studyPlans,
             lksMarks = lksMarks,
+            wikiNotes = pairNotes,
         )
     }
     val scheduleListState = rememberLazyListState()
@@ -332,8 +383,33 @@ internal fun ScheduleScreen(
             predictiveBackProgress.animateTo(0f, screenEffectsSpec)
         }
     }
+    // The tabs in the bottom bar's order, swiped through sideways. Screens whose own sideways swipe
+    // matters more keep it: the navigator's map, the days of «По дням», a tutor's groups in the feed,
+    // and the screens inside Settings (Back goes there).
+    val tabs = listOfNotNull(
+        MainSection.Schedule,
+        MainSection.Study.takeIf { !state.isStaff },
+        MainSection.Plans,
+        MainSection.Statistics.takeIf { state.isStaff },
+        MainSection.Navigator.takeIf { campusNavigator != null },
+        MainSection.Settings,
+    )
+    val tabSwipe = when (mainSection) {
+        MainSection.Navigator -> false
+        MainSection.Settings -> settingsSection == null
+        MainSection.Schedule -> state.appDisplayOptions.scheduleLayout == ScheduleLayout.Feed &&
+            !(state.isTutor && state.tutorGroups.size > 1)
+        else -> true
+    }
     Column(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.weight(1f).fillMaxWidth().statusBarsPadding().clipToBounds()) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .clipToBounds()
+                .swipeThrough(if (tabSwipe) tabs else emptyList(), mainSection) { mainSection = it },
+        ) {
             AnimatedContent(
                 targetState = mainSection to settingsSection,
                 transitionSpec = {
@@ -457,6 +533,11 @@ internal fun ScheduleScreen(
                         onDownloadUpdate = onDownloadUpdate,
                         onInstallUpdate = onInstallUpdate,
                     )
+                    SettingsDestination.Guide -> GuideScreen(
+                        tips = guideTips,
+                        modifier = nestedModifier,
+                        onBack = { settingsSection = null },
+                    )
                     SettingsDestination.Privacy -> PrivacyScreen(
                         modifier = nestedModifier,
                         onBack = { settingsSection = SettingsDestination.About },
@@ -466,6 +547,7 @@ internal fun ScheduleScreen(
                         onGroupSelected = onGroupSelected,
                         onTeacherSelected = onTeacherSelected,
                         onSearchModeChanged = onSearchModeChanged,
+                        tutorActions = tutorActions,
                         onGroupSearchQueryChanged = onGroupSearchQueryChanged,
                         onGroupsRetry = onGroupsRetry,
                         onOpenLanguageTeacher = { settingsSection = SettingsDestination.LanguageTeacher },
@@ -475,6 +557,7 @@ internal fun ScheduleScreen(
                         onOpenOutlook = { settingsSection = SettingsDestination.Outlook },
                         onOpenGoogleCalendar = { settingsSection = SettingsDestination.GoogleCalendar },
                         onOpenAbout = { settingsSection = SettingsDestination.About },
+                        onOpenGuide = { settingsSection = SettingsDestination.Guide },
                         onDeadlineReminderDaysChanged = onDeadlineReminderDaysChanged,
                         onLessonAlertsPause = onLessonAlertsPause,
                         onScheduleWeeksBackChanged = onScheduleWeeksBackChanged,
@@ -482,6 +565,8 @@ internal fun ScheduleScreen(
                         onOpenExtracurricular = { settingsSection = SettingsDestination.Extracurricular },
                     )
                 }
+            } else if (selectedSection == MainSection.Navigator && campusNavigator != null) {
+                CampusNavigatorTab(campusNavigator, onLeave = { mainSection = MainSection.Schedule })
             } else if (selectedSection == MainSection.Statistics) {
                 AnalyticsScreen(onBack = null)
             } else if (selectedSection == MainSection.Study) {
@@ -490,7 +575,7 @@ internal fun ScheduleScreen(
                 StudyPlansScreen(
                     plans = state.studyPlans,
                     displayOptions = state.appDisplayOptions,
-                    dayPlanner = if (state.isTeacherMode) null else {
+                    dayPlanner = if (state.isStaff) null else {
                         { DayPlannerSection(state.loadedScheduleWeeks(), lksMarks, state.studyPlans, state.now) }
                     },
                     requestedPlanId = openPlanId,
@@ -500,14 +585,35 @@ internal fun ScheduleScreen(
                     onCompletedChanged = onStudyPlanCompletedChanged,
                     onDelete = onStudyPlanDeleted,
                 )
-            } else {
+            } else Column(Modifier.fillMaxSize()) {
+                microTip?.let { index ->
+                    MicroGuideCard(
+                        tip = guideTips[index],
+                        number = index + 1,
+                        total = guideTips.size,
+                        onGotIt = { MicroGuide.gotIt(context, guideDay); microTip = null },
+                        onOpenGuide = { mainSection = MainSection.Settings; settingsSection = SettingsDestination.Guide },
+                        onStop = { MicroGuide.stop(context); microTip = null },
+                    )
+                }
+                if (state.isTutor && state.tutorGroups.size > 1) {
+                    TutorGroupSwitcher(state.tutorGroups, state.selectedGroup, tutorActions.selectGroup)
+                }
                 val pullState = rememberPullToRefreshState()
                 PullToRefreshBox(
                     // Shown for pull-to-refresh and for the refresh on entering the app;
                     // other reloads (range changes etc.) keep cached lessons quietly.
                     isRefreshing = state.isManualRefreshing,
                     onRefresh = onRefresh,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        // Days are swiped in the other layout, so groups go by swipe only in the feed.
+                        .tutorGroupSwipe(
+                            groups = if (state.isTutor && state.appDisplayOptions.scheduleLayout == ScheduleLayout.Feed) state.tutorGroups else emptyList(),
+                            selected = state.selectedGroup,
+                            onSelect = tutorActions.selectGroup,
+                        ),
                     state = pullState,
                     indicator = {
                         PullToRefreshDefaults.LoadingIndicator(
@@ -517,21 +623,23 @@ internal fun ScheduleScreen(
                         )
                     },
                 ) {
-                    ScheduleContent(
-                        state = state,
-                        rows = scheduleRows,
-                        listState = scheduleListState,
-                        scrolledForState = scheduleScrolledFor,
-                        introState = scheduleIntro,
-                        focusedLesson = focusedLesson,
-                        onFocusShown = { focusShown = true },
-                        lksMarks = lksMarks,
-                        onRetry = onRetry,
-                        onToday = onToday,
-                        onStudyPlanSaved = onStudyPlanSaved,
-                        onStudyPlanCompletedChanged = onStudyPlanCompletedChanged,
-                        onStudyPlanDeleted = onStudyPlanDeleted,
-                    )
+                    CompositionLocalProvider(LocalCampusRoute provides campusRoute) {
+                        ScheduleContent(
+                            state = state,
+                            rows = scheduleRows,
+                            listState = scheduleListState,
+                            scrolledForState = scheduleScrolledFor,
+                            introState = scheduleIntro,
+                            focusedLesson = focusedLesson,
+                            onFocusShown = { focusShown = true },
+                            lksMarks = lksMarks,
+                            onRetry = onRetry,
+                            onToday = onToday,
+                            onStudyPlanSaved = onStudyPlanSaved,
+                            onStudyPlanCompletedChanged = onStudyPlanCompletedChanged,
+                            onStudyPlanDeleted = onStudyPlanDeleted,
+                        )
+                    }
                 }
             }
             }
@@ -544,11 +652,81 @@ internal fun ScheduleScreen(
             },
             onPlans = { mainSection = MainSection.Plans },
             onStatistics = { mainSection = MainSection.Statistics },
-            showStatistics = state.isTeacherMode,
+            showStatistics = state.isStaff,
             onSettings = { mainSection = MainSection.Settings },
             onStudy = { mainSection = MainSection.Study },
-            showStudy = !state.isTeacherMode,
+            showStudy = !state.isStaff,
+            onNavigator = { mainSection = MainSection.Navigator },
+            showNavigator = campusNavigator != null,
         )
+    }
+}
+
+/**
+ * A tutor swipes the schedule sideways to the next or the previous group: the list follows the
+ * finger, past a threshold the group changes and the new one slides in. No groups, no gesture.
+ */
+@Composable
+private fun Modifier.tutorGroupSwipe(groups: List<String>, selected: String?, onSelect: (String) -> Unit): Modifier =
+    swipeThrough(groups, selected, onSelect)
+
+/**
+ * Swipes sideways through [items]: the content follows the finger, past a threshold the next or the
+ * previous item is selected and slides in. Horizontal scrollers inside (sliders, rows, pagers) keep
+ * their own swipes: they consume the drag first. Fewer than two items, no gesture.
+ */
+@Composable
+internal fun <T> Modifier.swipeThrough(items: List<T>, selected: T?, onSelect: (T) -> Unit): Modifier {
+    if (items.size < 2) return this
+    val offset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val threshold = with(LocalDensity.current) { 96.dp.toPx() }
+    val index = items.indexOf(selected)
+    return this
+        .pointerInput(items, selected) {
+            detectHorizontalDragGestures(
+                onDragEnd = {
+                    val target = when {
+                        offset.value <= -threshold -> items.getOrNull(index + 1)
+                        offset.value >= threshold -> items.getOrNull(index - 1)
+                        else -> null
+                    }
+                    scope.launch {
+                        if (target != null) {
+                            // Swiped to the left: the next item comes in from the right.
+                            offset.snapTo(-offset.value.sign * size.width / 4f)
+                            onSelect(target)
+                        }
+                        offset.animateTo(0f)
+                    }
+                },
+                onDragCancel = { scope.launch { offset.animateTo(0f) } },
+            ) { change, dragAmount ->
+                change.consume()
+                // Past the first or the last item the content only gives a little.
+                val atEdge = (dragAmount < 0 && index >= items.lastIndex) || (dragAmount > 0 && index <= 0)
+                scope.launch { offset.snapTo(offset.value + dragAmount * if (atEdge) 0.25f else 1f) }
+            }
+        }
+        .graphicsLayer {
+            translationX = offset.value
+            alpha = 1f - (abs(offset.value) / size.width.coerceAtLeast(1f)).coerceIn(0f, 0.5f)
+        }
+}
+
+/** A tutor's groups above the schedule; the chosen one is open. */
+@Composable
+private fun TutorGroupSwitcher(groups: List<String>, selected: String?, onSelect: (String) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        groups.forEach { group ->
+            FilterChip(selected = group == selected, onClick = { onSelect(group) }, label = { Text(group) })
+        }
     }
 }
 
@@ -800,18 +978,20 @@ internal fun JumpToTodayButton(direction: Int?, onClick: () -> Unit, modifier: M
 
 @Composable
 internal fun ScheduleHeader(group: String, subtitle: String) {
-    Column(modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)) {
-        Text(
-            group,
-            style = MaterialTheme.typography.displaySmall,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        Text(
-            subtitle,
-            modifier = Modifier.padding(top = 4.dp),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    Row(modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                group,
+                style = MaterialTheme.typography.displaySmall,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                subtitle,
+                modifier = Modifier.padding(top = 4.dp),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -958,7 +1138,13 @@ internal fun DayHeading(title: String, subtitle: String, separated: Boolean) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun LessonTimelineItem(lesson: ScheduleRow.Lesson, options: AppDisplayOptions, highlighted: Boolean = false) {
+internal fun LessonTimelineItem(
+    lesson: ScheduleRow.Lesson,
+    options: AppDisplayOptions,
+    highlighted: Boolean = false,
+    /** A tap opens everything about the pair (off in the look previews). */
+    opensDetails: Boolean = true,
+) {
     // Lights up a lesson opened from the widget, then fades back.
     val highlight by animateFloatAsState(
         if (highlighted) 1f else 0f,
@@ -983,6 +1169,7 @@ internal fun LessonTimelineItem(lesson: ScheduleRow.Lesson, options: AppDisplayO
         else -> Color(options.practiceStripeColor)
     }
     val tileShape = RoundedCornerShape(options.tileCornerRadiusDp.dp)
+    var details by remember { mutableStateOf(false) }
     val tileColor = if (ongoing) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
             .compositeOver(MaterialTheme.colorScheme.surface.copy(alpha = options.tileOpacityPercent / 100f))
@@ -994,6 +1181,10 @@ internal fun LessonTimelineItem(lesson: ScheduleRow.Lesson, options: AppDisplayO
             .fillMaxWidth()
             .padding(bottom = options.itemSpacingDp.dp)
             .background(color = tileColor, shape = tileShape)
+            .then(
+                if (opensDetails) Modifier.clip(tileShape).clickable(onClickLabel = "Подробнее о паре", role = Role.Button) { details = true }
+                else Modifier,
+            )
             .then(
                 if (ongoing) Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), tileShape)
                 else Modifier,
@@ -1093,8 +1284,18 @@ internal fun LessonTimelineItem(lesson: ScheduleRow.Lesson, options: AppDisplayO
                 }
                 lesson.lks?.topic?.let { LessonDetail(Icons.AutoMirrored.Outlined.List, "Тема: $it", options) }
                 lesson.lks?.homework?.let { LessonDetail(Icons.Outlined.Create, "ДЗ: $it", options) }
+                if (lesson.notes.isNotEmpty()) {
+                    // The notes themselves open from the pair's details.
+                    Text(
+                        if (lesson.notes.size == 1) "Есть конспект на Сириус Wiki" else "Конспекты на Сириус Wiki: ${lesson.notes.size}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
             }
         }
+        if (details) LessonDetailsSheet(lesson, onDismiss = { details = false })
         lesson.liveProgress?.let { progress ->
             val animated by animateFloatAsState(
                 progress,

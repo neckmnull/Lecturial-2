@@ -1,7 +1,19 @@
 package com.rassvet.lecturial.ui
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextDecoration
+import com.rassvet.lecturial.model.StudyTask
+import com.rassvet.lecturial.model.isHomework
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,11 +89,16 @@ internal fun DayPlannerSection(
     var chosen by rememberSaveable { mutableStateOf(today) }
     val date = fixedDate ?: chosen
     val events = remember(weeks) { weeks.flatMap { it.days }.flatMap { it.events } }
-    val tasks = remember(date, events, marks, plans, memory) {
-        studyTasks(date, events, marks, plans, memory.lastStudied, memory.settings)
+    val nowTime = if (date == today) now.toLocalTime() else null
+    val tasks = remember(date, events, marks, plans, memory, nowTime) {
+        studyTasks(date, events, marks, plans, memory.lastStudied, memory.settings, nowTime)
+    }
+    // Homework ticked off on any day stays done.
+    val doneHomework = remember(memory) {
+        memory.done.values.flatMap { day -> day.filterValues { it > 0 }.keys }.filter { it.startsWith("hw:") }.toSet()
     }
     val blocks = remember(date, now, events, plans, tasks, memory) {
-        planDay(date, now, events, plans, tasks, memory.doneOn(date), memory.minutesOn(date), memory.settings)
+        planDay(date, now, events, plans, tasks, memory.doneOn(date) + doneHomework, memory.minutesOn(date), memory.settings)
     }
     Column(modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (fixedDate == null) {
@@ -90,6 +107,19 @@ internal fun DayPlannerSection(
                     FilterChip(selected = day == date, onClick = { chosen = day }, label = { Text(plannerDayLabel(day, today)) })
                 }
             }
+            HomeworkProgress(
+                homework = tasks.filter { it.isHomework },
+                done = doneHomework,
+                today = today,
+                onToggle = { task, checked ->
+                    if (checked) {
+                        store.setDone(date, task, studied = true)
+                    } else {
+                        memory.done.filterValues { task.key in it }.keys.forEach { day -> store.setDone(day, task, studied = false) }
+                    }
+                },
+            )
+            WikiTestsCard()
         }
         val study = blocks.filter { it.kind == DayBlockKind.Study }.sumOf { it.minutes }
         val free = blocks.filter { it.kind == DayBlockKind.Free }.sumOf { it.minutes }
@@ -107,7 +137,8 @@ internal fun DayPlannerSection(
                 block = block,
                 shape = settingsGroupShape(index, blocks.size),
                 onDone = block.task?.let { task -> { store.setDone(date, task, studied = true) } },
-                onPutOff = block.task?.let { task -> { store.putOff(date, task) } },
+                // Homework is only ever ticked off, never put away.
+                onPutOff = block.task?.takeUnless { it.isHomework }?.let { task -> { store.putOff(date, task) } },
             )
         }
         val doneTasks = memory.done[date].orEmpty()
@@ -198,6 +229,92 @@ private fun PlannerBlockRow(
         }
     }
 }
+
+/** How much homework is done: a ring with the count, the nearest due pair and the list to tick off. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun HomeworkProgress(
+    homework: List<StudyTask>,
+    done: Set<String>,
+    today: LocalDate,
+    onToggle: (StudyTask, Boolean) -> Unit,
+) {
+    if (homework.isEmpty()) return
+    val count = homework.count { it.key in done }
+    val progress by animateFloatAsState(
+        targetValue = count.toFloat() / homework.size,
+        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
+        label = "homework",
+    )
+    val next = homework.filter { it.key !in done }.mapNotNull { it.due }.minOrNull()
+    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    CircularWavyProgressIndicator(progress = { progress }, modifier = Modifier.size(72.dp))
+                    Text("$count/${homework.size}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(if (count == homework.size) "Всё ДЗ сделано" else "ДЗ сделано", style = MaterialTheme.typography.titleMedium)
+                    next?.let { due ->
+                        Caption("Ближайшее: ${plannerDayLabel(due.toLocalDate(), today).lowercase(RussianLocale)} в ${due.format(TimeFormat)}")
+                    }
+                }
+            }
+            homework.forEach { task ->
+                val checked = task.key in done
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle(task, it) }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = checked, onCheckedChange = null)
+                    Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                        Text(
+                            task.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                            textDecoration = if (checked) TextDecoration.LineThrough else null,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        task.detail?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Homework lives in the app; the self-check tests are on the students' wiki. */
+@Composable
+private fun WikiTestsCard() {
+    val uriHandler = LocalUriHandler.current
+    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                "ДЗ — здесь, а тесты для самопроверки — на Сириус Wiki",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f),
+            )
+            Button(onClick = { runCatching { uriHandler.openUri(WIKI_TESTS_URL) } }) {
+                Text("Открыть тесты")
+                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.padding(start = 6.dp).size(18.dp))
+            }
+        }
+    }
+}
+
+private const val WIKI_TESTS_URL = "https://arduradiokot.github.io/sirius-it-wiki/#/study/review"
 
 private fun plannerDayLabel(day: LocalDate, today: LocalDate): String = when (day) {
     today -> "Сегодня"

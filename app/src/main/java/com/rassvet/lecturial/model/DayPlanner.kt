@@ -27,7 +27,12 @@ data class StudyTask(
     val detail: String?,
     val minutes: Int,
     val priority: Double,
+    /** When homework is due: the start of its pair. */
+    val due: LocalDateTime? = null,
 )
+
+/** Homework: from the journal or the one every practice gets. Done once, it stays done. */
+val StudyTask.isHomework: Boolean get() = key.startsWith("hw:")
 
 enum class DayBlockKind { Lesson, Event, Study, Break, Free }
 
@@ -55,15 +60,20 @@ fun studyTasks(
     plans: List<StudyPlan>,
     lastStudied: Map<String, LocalDate>,
     settings: DayPlannerSettings = DayPlannerSettings(),
+    /** For today: practices still to come today get their homework too. */
+    now: LocalTime? = null,
 ): List<StudyTask> {
     // Events outside the curriculum take up time in the plan, but there is nothing to study for them.
     val studied = events.filterNot { isExtracurricular(it.type, it.discipline) }
     val pairs = studied.sortedWith(compareBy({ it.date }, { parseEventMinutes(it.startTime) }))
     val upcoming = pairs.filter { it.date.isAfter(date) }
+    val nextDay = upcoming.firstOrNull()?.date
     // Searched in all pairs: homework is due at the first pair after it was set, even if that is today.
     fun nextPair(discipline: String, after: LocalDate) = pairs.firstOrNull { it.date.isAfter(after) && sameDisciplineName(it.discipline, discipline) }
+    fun startOf(pair: ScheduleEvent) = parseEventMinutes(pair.startTime)?.let { pair.date.atTime(timeOf(it)) }
     val tasks = ArrayList<StudyTask>()
     val covered = HashSet<String>()
+    val dueAt = HashSet<String>()
 
     marks.filter { !it.homework.isNullOrBlank() && !it.date.isAfter(date) && !it.date.isBefore(date.minusDays(HOMEWORK_DAYS)) }
         .forEach { mark ->
@@ -79,9 +89,33 @@ fun studyTasks(
                 detail = listOfNotNull(mark.homework, due?.let { "к паре ${dayLabel(date, it.date)}" }).joinToString(" · "),
                 minutes = settings.blockMinutes,
                 priority = 3.0 + 2.0 / days.coerceAtLeast(1),
+                due = due?.let(::startOf),
             )
+            due?.let { dueAt += it.id }
             covered += normalizeDisciplineName(mark.discipline)
         }
+
+    // Every practice has homework: the next study day's, and today's that are still to come.
+    // A practice the journal already set homework for keeps that one.
+    val nowMinutes = now?.let { it.hour * 60 + it.minute }
+    pairs.filter { pair ->
+        isPractice(pair.type) && pair.id !in dueAt &&
+            (pair.date == nextDay || (nowMinutes != null && pair.date == date && (parseEventMinutes(pair.startTime) ?: 0) > nowMinutes))
+    }.forEach { pair ->
+        val name = normalizeDisciplineName(pair.discipline)
+        if (name.isEmpty() || isPhysicalEducation(name)) return@forEach
+        val days = ChronoUnit.DAYS.between(date, pair.date).toInt()
+        tasks += StudyTask(
+            key = "hw:${pair.date}:${pair.startTime}:$name",
+            discipline = pair.discipline,
+            title = "ДЗ к практике: ${pair.discipline}",
+            detail = "к практике ${dayLabel(date, pair.date)} в ${pair.startTime}",
+            minutes = settings.blockMinutes,
+            priority = 3.0 + 2.0 / days.coerceAtLeast(1),
+            due = startOf(pair),
+        )
+        covered += name
+    }
 
     plans.filter { !it.isCompleted && it.recurrence == StudyPlanRecurrence.None && it.type != StudyPlanType.Goal && it.type != StudyPlanType.Event }
         .forEach { plan ->
@@ -102,7 +136,6 @@ fun studyTasks(
             )
         }
 
-    val nextDay = upcoming.firstOrNull()?.date
     if (nextDay != null) {
         upcoming.filter { it.date == nextDay }.distinctBy { normalizeDisciplineName(it.discipline) }.forEach { pair ->
             val name = normalizeDisciplineName(pair.discipline)
@@ -204,7 +237,10 @@ fun planDay(
         var at = windowStart
         while (queue.isNotEmpty() && budget >= MIN_BLOCK && minutesBetween(at, windowEnd) >= MIN_BLOCK) {
             val task = queue.removeFirst()
-            val length = minOf(task.minutes, settings.blockMinutes, minutesBetween(at, windowEnd), budget)
+            // Homework for a pair today only fits before that pair; too late, it stays on the homework list.
+            val room = task.due?.takeIf { it.toLocalDate() == date }?.let { minutesBetween(at, it.toLocalTime()) } ?: Int.MAX_VALUE
+            if (room < MIN_BLOCK) continue
+            val length = minOf(task.minutes, settings.blockMinutes, minutesBetween(at, windowEnd), budget, room)
             val end = at.plusMinutes(length.toLong())
             blocks += DayBlock(at, end, DayBlockKind.Study, task.title, task.detail, task)
             budget -= length
@@ -239,6 +275,9 @@ private fun isPhysicalEducation(normalizedName: String): Boolean =
     "физкульт" in normalizedName || "физическ" in normalizedName && ("культур" in normalizedName || "воспитан" in normalizedName)
 
 private fun timeOf(minutes: Int): LocalTime = LocalTime.of((minutes / 60).coerceIn(0, 23), minutes % 60)
+
+/** Homework goes with practices and seminars; a lecture gets a quick look instead. */
+internal fun isPractice(type: String): Boolean = type.lowercase().let { "практ" in it || "семинар" in it }
 
 private fun minutesBetween(start: LocalTime, end: LocalTime): Int = ChronoUnit.MINUTES.between(start, end).toInt()
 

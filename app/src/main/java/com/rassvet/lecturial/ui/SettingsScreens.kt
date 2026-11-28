@@ -71,7 +71,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -110,6 +113,7 @@ internal fun AppSettingsScreen(
     onGroupSelected: (String) -> Unit,
     onTeacherSelected: (TeacherInfo) -> Unit,
     onSearchModeChanged: (ScheduleSearchMode) -> Unit,
+    tutorActions: TutorActions = TutorActions(),
     onGroupSearchQueryChanged: (String) -> Unit,
     onGroupsRetry: () -> Unit,
     onOpenLanguageTeacher: () -> Unit,
@@ -117,6 +121,7 @@ internal fun AppSettingsScreen(
     onOpenLessonNames: () -> Unit,
     onOpenTesting: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenGuide: () -> Unit = {},
     onOpenOutlook: () -> Unit,
     onOpenGoogleCalendar: () -> Unit,
     onDeadlineReminderDaysChanged: (Set<Int>) -> Unit,
@@ -142,8 +147,12 @@ internal fun AppSettingsScreen(
         SettingsGroup(title = "Расписание") {
             item { shape ->
                 SettingsListItem(
-                    title = if (state.isTeacherMode) "Преподаватель" else "Учебная группа",
-                    subtitle = state.scheduleLabel,
+                    title = when {
+                        state.isTeacherMode -> "Преподаватель"
+                        state.isTutor -> "Тьютор"
+                        else -> "Учебная группа"
+                    },
+                    subtitle = if (state.isTutor) state.tutorGroups.joinToString(", ") else state.scheduleLabel,
                     shape = shape,
                     icon = if (state.isTeacherMode) Icons.Rounded.Person else Icons.Rounded.AccountBox,
                     trailing = {
@@ -154,11 +163,13 @@ internal fun AppSettingsScreen(
                             onSelected = onGroupSelected,
                             onTeacherSelected = onTeacherSelected,
                             onSearchModeChanged = onSearchModeChanged,
+                            tutorActions = tutorActions,
                         )
                     },
                 )
             }
-            if (!state.isTeacherMode) item { shape ->
+            // Tutors see every language teacher's lessons of their groups.
+            if (!state.isStaff) item { shape ->
                 SettingsListItem(
                     title = "Преподаватель иностранного языка",
                     subtitle = state.languageTeacher?.takeIf { it.isNotBlank() } ?: "Все преподаватели",
@@ -210,6 +221,22 @@ internal fun AppSettingsScreen(
                 ?.takeIf { it > state.now.atZone(UniversityZone).toInstant().toEpochMilli() },
             onPause = onLessonAlertsPause,
         )
+        if (CampusNavigator.isAvailable) {
+            val preferences = (LocalContext.current.applicationContext as LecturialApplication).preferences
+            val navigatorBeta by preferences.navigatorBeta.collectAsState(initial = false)
+            val scope = rememberCoroutineScope()
+            SettingsGroup(title = "Бета-функции") {
+                item { shape ->
+                    ChoiceRow(
+                        title = "Навигатор по зданию",
+                        subtitle = "Вкладка с картой главного здания НТУ и «Как пройти» у пар. Пока в бете: возможны ошибки маршрута и позиции",
+                        checked = navigatorBeta,
+                        shape = shape,
+                        onChanged = { on -> scope.launch { preferences.setNavigatorBeta(on) } },
+                    )
+                }
+            }
+        }
         SettingsGroup(title = "Приложение") {
             item { shape ->
                 SettingsListItem(
@@ -252,6 +279,16 @@ internal fun AppSettingsScreen(
                         accessibilityLabel = "Открыть: Тестирование",
                     )
                 }
+            }
+            item { shape ->
+                SettingsListItem(
+                    title = "Как пользоваться",
+                    subtitle = "Инструкция для новеньких",
+                    shape = shape,
+                    icon = Icons.Rounded.Star,
+                    onClick = onOpenGuide,
+                    accessibilityLabel = "Открыть: Как пользоваться",
+                )
             }
             item { shape ->
                 SettingsListItem(
@@ -788,6 +825,10 @@ internal fun PrivacyScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
         PrivacySection(
             "Куда передаются данные",
             "Расписание загружается с schedule.siriusuniversity.ru, данные личного кабинета — с lks.siriusuniversity.ru, новые версии — с GitHub, всё по HTTPS. Если включить синхронизацию, пары и планы записываются в выбранный Google Календарь или в Outlook (Microsoft). Своих серверов у приложения нет.",
+        )
+        PrivacySection(
+            "Навигатор по зданию",
+            "Навигатор определяет, где вы в здании НТУ, по сканам Wi-Fi, шагам и компасу прямо на телефоне. Для этого Android спрашивает доступ к местоположению при первом открытии навигатора. Пока он не открыт на экране, местоположение приложению не доступно. Карта здания встроена в приложение, навигатор ничего не отправляет в сеть.",
         )
         PrivacySection(
             "Как данные защищены",

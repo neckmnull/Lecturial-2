@@ -41,6 +41,9 @@ private val Context.dataStore by preferencesDataStore(
 class UserPreferences(private val context: Context) {
     private val selectedGroupKey = stringPreferencesKey("selected_group")
     private val selectedTargetNameKey = stringPreferencesKey("selected_target_name")
+    private val tutorGroupsKey = stringPreferencesKey("tutor_groups")
+    private val tutorIdKey = stringPreferencesKey("tutor_id")
+    private val navigatorBetaKey = booleanPreferencesKey("navigator_beta")
     private val lectureStripeColorKey = intPreferencesKey("widget_lecture_stripe_color")
     private val practiceStripeColorKey = intPreferencesKey("widget_practice_stripe_color")
     private val showClassroomKey = booleanPreferencesKey("widget_show_classroom")
@@ -91,6 +94,35 @@ class UserPreferences(private val context: Context) {
     /** Display name for a teacher schedule key; groups are shown by their key. */
     val selectedTargetName: Flow<String?> = safePreferences
         .map { preferences -> preferences[selectedTargetNameKey]?.trim()?.takeIf { it.isNotEmpty() } }
+
+    /** The groups a tutor supervises; a tutor is whoever has some. Empty for students and teachers. */
+    val tutorGroups: Flow<List<String>> = safePreferences.map { preferences ->
+        preferences[tutorGroupsKey].orEmpty().split('\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+
+    /** Whose personal code unlocked the tutor mode on this phone (a label, never the code); null before personal codes. */
+    val tutorId: Flow<String?> = safePreferences.map { it[tutorIdKey] }
+
+    suspend fun setTutorId(id: String) {
+        context.dataStore.edit { it[tutorIdKey] = id }
+    }
+
+    /** The building navigator (beta): its tab and «Как пройти» on the pairs. Off until turned on in the settings. */
+    val navigatorBeta: Flow<Boolean> = safePreferences.map { it[navigatorBetaKey] ?: false }
+
+    suspend fun setNavigatorBeta(on: Boolean) {
+        context.dataStore.edit { it[navigatorBetaKey] = on }
+    }
+
+    /** Null or empty leaves the tutor mode. */
+    suspend fun setTutorGroups(groups: List<String>?) {
+        val clean = groups.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        context.dataStore.edit { preferences ->
+            if (clean.isEmpty()) preferences.remove(tutorGroupsKey) else preferences[tutorGroupsKey] = clean.joinToString("\n")
+        }
+        // The change watch starts with the groups (a new one is looked at at once) and stops with them.
+        com.rassvet.lecturial.notify.TutorScheduleWatch.sync(context)
+    }
 
     val appTheme: Flow<AppTheme> = safePreferences
         .map { preferences -> AppTheme.fromStorageId(preferences[appThemeKey]) }

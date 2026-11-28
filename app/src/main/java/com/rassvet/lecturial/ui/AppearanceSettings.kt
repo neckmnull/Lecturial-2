@@ -1000,7 +1000,7 @@ private fun AppDisplayPreview(
                     .padding(horizontal = options.outerPaddingDp.coerceAtMost(24).dp, vertical = 10.dp),
             ) {
                 Column {
-                    PreviewLessons.forEach { lesson -> LessonTimelineItem(lesson = lesson, options = options) }
+                    PreviewLessons.forEach { lesson -> LessonTimelineItem(lesson = lesson, options = options, opensDetails = false) }
                 }
             }
         }

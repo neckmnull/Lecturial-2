@@ -62,6 +62,41 @@ class DayPlannerTest {
     }
 
     @Test
+    fun `every practice of the next study day gets homework, and the journal's takes its place`() {
+        // Tuesday: the next study day is Wednesday, whose geography practice the journal set homework for.
+        val tuesday = studyTasks(monday.plusDays(1), week, listOf(homework), emptyList(), emptyMap())
+        assertEquals(1, tuesday.count { it.isHomework && it.discipline == "География" })
+        assertEquals(monday.plusDays(2).atTime(13, 30), tuesday.single { it.key == "hw:m1" }.due)
+
+        // Thursday: Friday's language practice has no homework in the journal, so it gets its own.
+        val thursday = studyTasks(monday.plusDays(3), week, listOf(homework), emptyList(), emptyMap())
+        val language = thursday.single { it.isHomework }
+        assertEquals("ДЗ к практике: Иностранный язык", language.title)
+        assertEquals("к практике завтра в 08:45", language.detail)
+        assertEquals(monday.plusDays(4).atTime(8, 45), language.due)
+        assertTrue("Homework covers the subject", thursday.none { it.key == "review:иностранный язык" })
+    }
+
+    @Test
+    fun `today's practices keep their homework until they start, a lecture gets none`() {
+        val morning = studyTasks(monday, week, emptyList(), emptyList(), emptyMap(), now = LocalTime.of(9, 0))
+        assertEquals(listOf("ДЗ к практике: География"), morning.filter { it.isHomework }.map { it.title })
+
+        val afternoon = studyTasks(monday, week, emptyList(), emptyList(), emptyMap(), now = LocalTime.of(11, 0))
+        assertTrue(afternoon.none { it.isHomework })
+    }
+
+    @Test
+    fun `homework for a pair today is only planned before that pair`() {
+        val tasks = studyTasks(monday, week, emptyList(), emptyList(), emptyMap(), now = LocalTime.of(7, 0))
+        val day = planDay(monday, monday.atTime(7, 0), week, emptyList(), tasks, done = emptySet())
+
+        assertTrue(tasks.any { it.isHomework && it.due == monday.atTime(10, 20) })
+        val homework = day.filter { it.task?.due?.toLocalDate() == monday }
+        homework.forEach { block -> assertFalse("${block.title} after its pair", block.end.isAfter(block.task!!.due!!.toLocalTime())) }
+    }
+
+    @Test
     fun `a subject studied yesterday waits behind one left alone`() {
         val tasks = studyTasks(
             monday,

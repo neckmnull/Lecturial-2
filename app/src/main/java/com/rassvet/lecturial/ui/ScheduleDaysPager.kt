@@ -128,7 +128,7 @@ internal fun ScheduleDaysPager(
                                         separated = false,
                                     )
                                 }
-                                if (!state.isTeacherMode && !date.isBefore(today)) {
+                                if (!state.isStaff && !date.isBefore(today)) {
                                     FilledTonalButton(onClick = { plannerDate = date }) { Text("План дня") }
                                 }
                             }

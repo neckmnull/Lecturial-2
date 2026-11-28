@@ -37,6 +37,8 @@ import com.rassvet.lecturial.model.freeRooms
 import com.rassvet.lecturial.model.lessonsIn
 import com.rassvet.lecturial.model.studyDays
 import com.rassvet.lecturial.model.upcomingPair
+import com.rassvet.lecturial.model.UniversityZone
+import kotlinx.coroutines.flow.distinctUntilChanged
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -57,7 +59,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-enum class AnalyticsTab(val title: String) { Load("Нагрузка"), FreeTime("Общее время"), Rooms("Аудитории") }
+/** [Groups] is a tutor's: their groups now and day by day. */
+enum class AnalyticsTab(val title: String) { Load("Нагрузка"), FreeTime("Общее время"), Rooms("Аудитории"), Groups("Группы") }
 
 /** Order of teacher, group and room lists: the busiest first unless asked otherwise. */
 enum class LoadSort { Busiest, Freest, ByName }
@@ -188,8 +191,18 @@ data class AnalyticsUiState(
     val pairsResult: PairsResult? = null,
     val progress: AnalyticsProgress? = null,
     val error: String? = null,
+    /** A tutor's groups; empty for teachers and students. */
+    val tutorGroups: List<String> = emptyList(),
+    /** Lessons of each tutor group, this week and the next; null until loaded. */
+    val tutorLessons: Map<String, List<ScheduleEvent>>? = null,
+    val tutorNextWeek: Boolean = false,
 ) {
     val isBusy: Boolean get() = progress != null
+
+    /** A tutor's own tab comes first; the others are everyone's. */
+    val tabs: List<AnalyticsTab>
+        get() = if (tutorGroups.isEmpty()) AnalyticsTab.entries - AnalyticsTab.Groups
+        else listOf(AnalyticsTab.Groups) + (AnalyticsTab.entries - AnalyticsTab.Groups)
 
     val activeParticipants: List<AnalyticsParticipant>
         get() = participants.filterNot { it.key in excludedParticipants }
@@ -213,8 +226,9 @@ data class AnalyticsUiState(
 class AnalyticsViewModel(
     private val repository: ScheduleAnalyticsRepository,
     private val preferences: UserPreferences,
-    private val today: () -> LocalDate = LocalDate::now,
-    private val now: () -> LocalDateTime = LocalDateTime::now,
+    // Pairs run by the university's clock, wherever the phone is.
+    private val today: () -> LocalDate = { LocalDate.now(UniversityZone) },
+    private val now: () -> LocalDateTime = { LocalDateTime.now(UniversityZone) },
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         upcomingPair(now()).let { (date, slot) ->
@@ -272,10 +286,75 @@ class AnalyticsViewModel(
                     }
                 }
             }
+            // A tutor's course and common free time are their groups, whatever was saved before;
+            // followed while the app runs, since the groups are ticked in Settings.
+            preferences.tutorGroups.distinctUntilChanged().collect { groups ->
+                if (groups.isEmpty()) {
+                    _state.update {
+                        if (it.tutorGroups.isEmpty()) it
+                        // Was a tutor's: their groups don't stay picked for whoever uses the statistics now.
+                        else it.copy(
+                            tutorGroups = emptyList(), tutorLessons = null,
+                            tab = if (it.tab == AnalyticsTab.Groups) AnalyticsTab.Load else it.tab,
+                            participants = emptyList(), excludedParticipants = emptySet(), freeResult = null,
+                            courseGroups = emptyList(), courseResult = null,
+                        )
+                    }
+                    return@collect
+                }
+                _state.update {
+                    it.copy(
+                        tab = if (it.tutorGroups.isEmpty()) AnalyticsTab.Groups else it.tab,
+                        tutorGroups = groups,
+                        tutorLessons = null,
+                        participants = groups.map { group -> AnalyticsParticipant(group, group) },
+                        excludedParticipants = emptySet(),
+                        freeResult = null,
+                        courseGroups = groups,
+                        excludedCourse = emptySet(),
+                        courseResult = null,
+                        searchMode = ScheduleSearchMode.Group,
+                        specialistOnly = false,
+                    )
+                }
+            }
         }
     }
 
     fun setTab(tab: AnalyticsTab) = _state.update { it.copy(tab = tab, error = null) }
+
+    /** A tutor's groups: this week and the next, for where they are now and their days; [fromSite] skips the cache. */
+    fun loadTutorGroups(fromSite: Boolean = false) {
+        val groups = _state.value.tutorGroups
+        if (groups.isEmpty()) return
+        val monday = today().with(DayOfWeek.MONDAY)
+        val range = monday..monday.plusDays(13)
+        runWork { report ->
+            val loaded = lessonsOf(
+                groups, range, "Загружаем расписание групп", report,
+                currentMaxAge = if (fromSite) 0L else null,
+            )
+            _state.update { if (it.tutorGroups != groups) it else it.copy(tutorLessons = groups.zip(loaded).toMap()) }
+        }
+    }
+
+    fun setTutorNextWeek(next: Boolean) = _state.update { it.copy(tutorNextWeek = next) }
+
+    /** «Общее окно»: the common free time of all the tutor's groups, with free rooms under each slot. */
+    fun findTutorWindow() {
+        _state.update {
+            it.copy(
+                tab = AnalyticsTab.FreeTime,
+                participantsMode = ParticipantsMode.FreeTime,
+                participants = it.tutorGroups.map { group -> AnalyticsParticipant(group, group) },
+                excludedParticipants = emptySet(),
+            )
+        }
+        findFreeTime()
+    }
+
+    /** The moment "now" for the tutor's overview, by the university's clock. */
+    fun currentMoment(): LocalDateTime = now()
 
     fun setSearchMode(mode: ScheduleSearchMode) {
         _state.update { it.copy(searchMode = mode, teacherResults = emptyList(), groupResults = emptyList(), searchError = null) }
@@ -625,11 +704,12 @@ class AnalyticsViewModel(
         range: ClosedRange<LocalDate>,
         text: String,
         report: (AnalyticsProgress) -> Unit,
+        currentMaxAge: Long? = null,
     ): List<List<ScheduleEvent>> {
         val done = AtomicInteger(0)
         report(AnalyticsProgress(text, 0, keys.size))
         return keys.inWorkers(WORKERS, repository::newRemote) { remote, key ->
-            repository.lessons(key, range.start, range.endInclusive, today(), remote)
+            repository.lessons(key, range.start, range.endInclusive, today(), remote, currentMaxAge = currentMaxAge)
                 .also { report(AnalyticsProgress(text, done.incrementAndGet(), keys.size)) }
         }
     }

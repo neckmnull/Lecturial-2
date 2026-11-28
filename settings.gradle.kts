@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Lecturial"
 include(":app")
+include(":navigator")

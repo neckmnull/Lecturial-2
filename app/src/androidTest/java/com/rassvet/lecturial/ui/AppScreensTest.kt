@@ -23,6 +23,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.runtime.CompositionLocalProvider
+import com.rassvet.lecturial.model.AppDisplayOptions
 import androidx.test.platform.app.InstrumentationRegistry
 import com.rassvet.lecturial.BuildConfig
 import com.rassvet.lecturial.data.lks.LksState
@@ -100,6 +105,164 @@ class AppScreensTest {
         compose.onNodeWithText("Статистика").performClick()
         compose.waitForIdle()
         assertTrue("The Statistics tab", hasNode("Нагрузка"))
+    }
+
+    @Test
+    fun aTutorHasStatisticsAndSwitchesGroups() {
+        var switched: String? = null
+        compose.setContent {
+            LecturialTheme {
+                LecturialApp(
+                    state = state.copy(tutorGroups = listOf("ИОП-ИТ-26/1", "ИОП-ИТ-26/2"), tutorUnlocked = true, tutorSearch = true),
+                    onGroupSelected = {},
+                    onDateSelected = {},
+                    onMoveWeek = {},
+                    onToday = {},
+                    onRefresh = {},
+                    onRetry = {},
+                    tutorActions = TutorActions(selectGroup = { switched = it }),
+                )
+            }
+        }
+
+        compose.onAllNodesWithText("Учёба").assertCountEquals(0)
+        compose.onNodeWithText("ИОП-ИТ-26/2").performClick()
+        assertEquals("ИОП-ИТ-26/2", switched)
+        compose.onNodeWithText("Статистика").performClick()
+        compose.waitForIdle()
+        assertTrue("The Statistics tab", hasNode("Нагрузка"))
+    }
+
+    @Test
+    fun aTutorSwipesToTheNextGroup() {
+        val switched = mutableListOf<String>()
+        compose.setContent {
+            LecturialTheme {
+                LecturialApp(
+                    state = state.copy(tutorGroups = listOf("ИОП-ИТ-26/1", "ИОП-ИТ-26/2"), tutorUnlocked = true, tutorSearch = true),
+                    onGroupSelected = {},
+                    onDateSelected = {},
+                    onMoveWeek = {},
+                    onToday = {},
+                    onRefresh = {},
+                    onRetry = {},
+                    tutorActions = TutorActions(selectGroup = { switched += it }),
+                )
+            }
+        }
+        compose.onNode(hasTestTag("schedule-list")).performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        assertEquals(listOf("ИОП-ИТ-26/2"), switched)
+    }
+
+    private val physics = ScheduleRow.Lesson(
+        eventId = "1", typeLabel = "Лекция", isLecture = true, startTime = "10:20", endTime = "11:40",
+        discipline = "Физика", location = "Альфа 4.1", teachers = "Семенов М. Е.", comment = null, liveLabel = null,
+        route = "α4.1", date = LocalDate.of(2026, 11, 20),
+    )
+
+    @Test
+    fun aTappedPairShowsItsDetailsAndLeadsToItsRoom() {
+        var asked: String? = null
+        compose.setContent {
+            LecturialTheme {
+                CompositionLocalProvider(LocalCampusRoute provides { room: String -> asked = room }) {
+                    LessonTimelineItem(physics, AppDisplayOptions())
+                }
+            }
+        }
+
+        compose.onNodeWithText("Физика").performClick()
+        compose.onNodeWithText("Аудитория").assertIsDisplayed()
+        compose.onNodeWithText("Преподаватель").assertIsDisplayed()
+        compose.onNodeWithText("Пятница, 20 ноября · 10:20–11:40").assertIsDisplayed()
+        compose.onNodeWithText("Как пройти").performClick()
+        assertEquals("α4.1", asked)
+    }
+
+    @Test
+    fun aPairShowsNoRouteWithoutTheNavigator() {
+        compose.setContent {
+            LecturialTheme { LessonTimelineItem(physics, AppDisplayOptions()) }
+        }
+        compose.onNodeWithText("Физика").performClick()
+        compose.onNodeWithText("Аудитория").assertIsDisplayed()
+        compose.onAllNodesWithText("Как пройти").assertCountEquals(0)
+    }
+
+    @Test
+    fun theLastGroupDoesNotSwipeFurther() {
+        val switched = mutableListOf<String>()
+        compose.setContent {
+            LecturialTheme {
+                LecturialApp(
+                    state = state.copy(selectedGroup = "ИОП-ИТ-26/2", tutorGroups = listOf("ИОП-ИТ-26/1", "ИОП-ИТ-26/2"), tutorUnlocked = true, tutorSearch = true),
+                    onGroupSelected = {},
+                    onDateSelected = {},
+                    onMoveWeek = {},
+                    onToday = {},
+                    onRefresh = {},
+                    onRetry = {},
+                    tutorActions = TutorActions(selectGroup = { switched += it }),
+                )
+            }
+        }
+        compose.onNode(hasTestTag("schedule-list")).performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        assertTrue(switched.isEmpty())
+        compose.onNode(hasTestTag("schedule-list")).performTouchInput { swipeRight() }
+        compose.waitForIdle()
+        assertEquals(listOf("ИОП-ИТ-26/1"), switched)
+    }
+
+    @Test
+    fun aWrongTutorCodeKeepsTheModeClosed() {
+        var tried: String? = null
+        compose.setContent {
+            LecturialTheme {
+                GroupSelectionScreen(
+                    state = ScheduleUiState(isStarting = false, availableGroups = listOf("ИОП-ИТ-26/1")),
+                    onSearchQueryChanged = {},
+                    onRetry = {},
+                    onGroupSelected = {},
+                    tutorActions = TutorActions(unlock = { code -> tried = code; false }),
+                )
+            }
+        }
+
+        compose.onNodeWithText("Тьютор").performClick()
+        compose.onNodeWithText("Вход для тьютора").assertIsDisplayed()
+        compose.onNodeWithText("Код тьютора").performTextInput("not the code")
+        compose.onNodeWithText("Войти").performClick()
+        compose.waitUntil(5_000) { hasNode("Код не подошёл") }
+        assertEquals("not the code", tried)
+    }
+
+    @Test
+    fun aTutorPicksSeveralGroups() {
+        var picked: List<String>? = null
+        compose.setContent {
+            LecturialTheme {
+                GroupSelectionScreen(
+                    state = ScheduleUiState(
+                        isStarting = false,
+                        availableGroups = listOf("ИОП-ИТ-26/1", "ИОП-ИТ-26/2", "ИОП-ИТ-26/3"),
+                        tutorUnlocked = true,
+                        tutorSearch = true,
+                    ),
+                    onSearchQueryChanged = {},
+                    onRetry = {},
+                    onGroupSelected = {},
+                    tutorActions = TutorActions(setGroups = { picked = it }),
+                )
+            }
+        }
+
+        compose.onNodeWithText("Какие группы вы ведёте?").assertIsDisplayed()
+        compose.onNodeWithText("ИОП-ИТ-26/1").performClick()
+        compose.onNodeWithText("ИОП-ИТ-26/3").performClick()
+        compose.onNodeWithText("Продолжить").performClick()
+        assertEquals(listOf("ИОП-ИТ-26/1", "ИОП-ИТ-26/3"), picked)
     }
 
     @Test
@@ -351,6 +514,60 @@ class AppScreensTest {
 
         compose.onNodeWithText("Настройки").assertIsDisplayed()
         assertTrue(FirstRun.isDone(context))
+    }
+
+    @Test
+    fun aTutorWalksTheFirstRunWithoutTheAccountStep() {
+        context.getSharedPreferences("first_run", Context.MODE_PRIVATE).edit().clear().commit()
+        compose.setContent {
+            var current by remember {
+                mutableStateOf(ScheduleUiState(availableGroups = listOf("ИОП-ИТ-26/1", "ИОП-ИТ-26/2"), isStarting = false))
+            }
+            LecturialTheme {
+                LecturialApp(
+                    state = current,
+                    onGroupSelected = {},
+                    onDateSelected = {},
+                    onMoveWeek = {},
+                    onToday = {},
+                    onRefresh = {},
+                    onRetry = {},
+                    tutorActions = TutorActions(
+                        unlock = {
+                            current = current.copy(tutorUnlocked = true, tutorSearch = true)
+                            true
+                        },
+                        setGroups = { groups ->
+                            current = current.copy(selectedGroup = groups.first(), tutorGroups = groups, languageTeacher = "")
+                        },
+                    ),
+                )
+            }
+        }
+
+        compose.onNodeWithText("Начать").performClick()
+        compose.onNodeWithText("Тьютор").performClick()
+        compose.onNodeWithText("Код тьютора").performTextInput("code")
+        compose.onNodeWithText("Войти").performClick()
+        compose.waitUntil(5_000) { hasNode("Какие группы вы ведёте?") }
+        compose.onNodeWithText("ИОП-ИТ-26/1").performClick()
+        compose.onNodeWithText("ИОП-ИТ-26/2").performClick()
+        compose.onNodeWithText("Продолжить").performClick()
+        compose.waitForIdle()
+        // A tutor has no personal account here: straight to notifications.
+        compose.onAllNodesWithText("Личный кабинет").assertCountEquals(0)
+        listOf("Уведомления", "Оформление").forEach { step ->
+            compose.onNodeWithText(step).assertIsDisplayed()
+            compose.onNodeWithText("Пропустить").performClick()
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("Пропустить").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Открыть расписание").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Статистика").assertIsDisplayed()
+        compose.onAllNodesWithText("Учёба").assertCountEquals(0)
     }
 
     private companion object {

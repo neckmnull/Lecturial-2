@@ -83,6 +83,8 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 
 private val ru = Locale.forLanguageTag("ru")
 private val dayFormatter = DateTimeFormatter.ofPattern("EEEE, d MMMM", ru)
@@ -109,7 +111,7 @@ internal fun AnalyticsScreen(onBack: (() -> Unit)?, modifier: Modifier = Modifie
             Text("Статистика", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
         }
         ConnectedChoice(
-            options = AnalyticsTab.entries,
+            options = state.tabs,
             selected = state.tab,
             title = { it.title },
             onSelected = viewModel::setTab,
@@ -136,7 +138,7 @@ internal fun AnalyticsScreen(onBack: (() -> Unit)?, modifier: Modifier = Modifie
         AnimatedContent(
             targetState = state.tab,
             transitionSpec = {
-                val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                val direction = if (state.tabs.indexOf(targetState) > state.tabs.indexOf(initialState)) 1 else -1
                 (slideInHorizontally(slide) { direction * it / 4 } + fadeIn(fade)) togetherWith
                     (slideOutHorizontally(slide) { -direction * it / 4 } + fadeOut(fade)) using
                     // Animating the size of a long scrolling column re-measures it every frame.
@@ -149,6 +151,7 @@ internal fun AnalyticsScreen(onBack: (() -> Unit)?, modifier: Modifier = Modifie
                     AnalyticsTab.FreeTime -> FreeTimeTab(state, viewModel)
                     AnalyticsTab.Load -> LoadTab(state, viewModel)
                     AnalyticsTab.Rooms -> RoomsTab(state, viewModel)
+                    AnalyticsTab.Groups -> GroupsTab(state, viewModel)
                 }
             }
         }
@@ -338,12 +341,26 @@ internal fun <T> ConnectedChoice(
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
     ) {
         options.forEachIndexed { index, option ->
-            ToggleButton(
-                checked = option == selected,
-                onCheckedChange = { onSelected(option) },
-                modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
-                shapes = connectedButtonShapes(index, options.size),
-            ) { Text(title(option), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            val label: @Composable RowScope.() -> Unit = { Text(title(option), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            if (options.size > 3) {
+                // Four labels share the row by their length with less padding, so «Общее время» isn't cut.
+                ToggleButton(
+                    checked = option == selected,
+                    onCheckedChange = { onSelected(option) },
+                    modifier = Modifier.weight(title(option).length + 4f).semantics { role = Role.RadioButton },
+                    shapes = connectedButtonShapes(index, options.size),
+                    contentPadding = PaddingValues(horizontal = 6.dp),
+                    content = label,
+                )
+            } else {
+                ToggleButton(
+                    checked = option == selected,
+                    onCheckedChange = { onSelected(option) },
+                    modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
+                    shapes = connectedButtonShapes(index, options.size),
+                    content = label,
+                )
+            }
         }
     }
 }
