@@ -48,6 +48,12 @@ import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertSame
+import kotlinx.coroutines.runBlocking
+import com.rassvet.lecturial.LecturialApplication
+import android.opengl.GLSurfaceView
+import android.view.View
+import android.view.ViewGroup
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -96,6 +102,60 @@ class AppScreensTest {
     private fun hasNode(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
     // ------------------------------------------------------------------ navigation
+
+    @Test
+    fun navigatorIsOptInAndKeepsItsMapBetweenTabs() {
+        val preferences = (context.applicationContext as LecturialApplication).preferences
+        runBlocking { preferences.setNavigatorBeta(false) }
+        try {
+            render(state)
+            compose.onAllNodesWithText("Навигатор").assertCountEquals(0)
+            compose.onNodeWithText("Настройки").performClick()
+            compose.onNodeWithText("Навигатор по зданию").performScrollTo().performClick()
+            compose.waitUntil(5_000) { hasNode("Навигатор") }
+            compose.onNodeWithText("Навигатор").performClick()
+
+            fun surface(): GLSurfaceView? {
+                fun find(view: View): GLSurfaceView? {
+                    if (view is GLSurfaceView) return view
+                    if (view is ViewGroup) for (index in 0 until view.childCount) {
+                        find(view.getChildAt(index))?.let { return it }
+                    }
+                    return null
+                }
+                return find(compose.activity.window.decorView)
+            }
+            var map: GLSurfaceView? = null
+            compose.waitUntil(30_000) {
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { map = surface()?.takeIf { it.isShown } }
+                map != null
+            }
+            repeat(3) {
+                compose.onNodeWithText("Расписание").performClick()
+                compose.runOnIdle {
+                    assertSame("The map stays attached", map, surface())
+                    assertFalse("The hidden tab does not draw", map!!.isShown)
+                }
+                compose.onNodeWithText("Навигатор").performClick()
+                compose.runOnIdle {
+                    assertSame("Returning reuses the GL view", map, surface())
+                    assertTrue(map!!.isShown)
+                }
+            }
+            // Capture the actual GL surface as well as Compose for visual review of the initial framing.
+            val picture = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            java.io.File(context.externalCacheDir, "navigator-validation.png").outputStream().use {
+                picture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+            picture.recycle()
+            compose.onNodeWithText("Настройки").performClick()
+            compose.onNodeWithText("Навигатор по зданию").performScrollTo().performClick()
+            compose.waitUntil(5_000) { !hasNode("Навигатор") }
+            compose.runOnIdle { assertEquals(null, surface()) }
+        } finally {
+            runBlocking { preferences.setNavigatorBeta(false) }
+        }
+    }
 
     @Test
     fun aTeacherHasStatisticsInsteadOfStudy() {

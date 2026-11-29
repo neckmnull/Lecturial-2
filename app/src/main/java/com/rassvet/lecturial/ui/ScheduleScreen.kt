@@ -39,6 +39,12 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.core.animate
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.Job
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -302,7 +308,7 @@ internal fun ScheduleScreen(
     val navigatorBeta by (context.applicationContext as LecturialApplication).preferences.navigatorBeta.collectAsState(initial = false)
     val campusNavigator = rememberCampusNavigator(enabled = navigatorBeta)
     val campusRoute: ((String) -> Unit)? = remember(campusNavigator) {
-        campusNavigator?.let { navigator -> { room -> navigator.open(room); mainSection = MainSection.Navigator } }
+        campusNavigator?.let { navigator -> { room -> navigator.cancelLeave(); navigator.routeTo(room); mainSection = MainSection.Navigator } }
     }
     // Turned off while open: back to the schedule.
     LaunchedEffect(campusNavigator) {
@@ -314,6 +320,7 @@ internal fun ScheduleScreen(
         if (navigator != null && mainSection == MainSection.Navigator && section != MainSection.Navigator) {
             navigator.leave { mainSection = section }
         } else {
+            navigator?.cancelLeave()
             mainSection = section
         }
     }
@@ -401,6 +408,13 @@ internal fun ScheduleScreen(
             !(state.isTutor && state.tutorGroups.size > 1)
         else -> true
     }
+    val navigation = updateTransition(mainSection to settingsSection.takeIf { mainSection == MainSection.Settings }, label = "screen-navigation")
+    val navigatorSettled = mainSection == MainSection.Navigator &&
+        navigation.currentState == navigation.targetState && !navigation.isRunning
+    SideEffect { campusNavigator?.settled = navigatorSettled }
+    BackHandler(enabled = mainSection == MainSection.Navigator && (!navigatorSettled || campusNavigator?.screen == null)) {
+        openSection(MainSection.Schedule)
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -408,10 +422,13 @@ internal fun ScheduleScreen(
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .clipToBounds()
-                .swipeThrough(if (tabSwipe) tabs else emptyList(), mainSection) { mainSection = it },
+                .swipeThrough(if (tabSwipe) tabs else emptyList(), mainSection, animateSelection = false) { openSection(it) },
         ) {
-            AnimatedContent(
-                targetState = mainSection to settingsSection,
+            campusNavigator?.let { navigator ->
+                CampusNavigatorLayer(navigator, visible = navigatorSettled, onLeave = { mainSection = MainSection.Schedule })
+            }
+            navigation.AnimatedContent(
+                modifier = Modifier.fillMaxSize(),
                 transitionSpec = {
                     if (initialState.first != targetState.first) {
                         val direction = if (targetState.first.ordinal >= initialState.first.ordinal) 1 else -1
@@ -434,7 +451,6 @@ internal fun ScheduleScreen(
                         }
                     }
                 },
-                label = "screen-navigation",
             ) { (selectedSection, section) ->
             if (selectedSection == MainSection.Settings) {
                 val nestedModifier = Modifier.graphicsLayer {
@@ -566,7 +582,7 @@ internal fun ScheduleScreen(
                     )
                 }
             } else if (selectedSection == MainSection.Navigator && campusNavigator != null) {
-                CampusNavigatorTab(campusNavigator, onLeave = { mainSection = MainSection.Schedule })
+                CampusNavigatorPlaceholder(campusNavigator, settled = navigatorSettled)
             } else if (selectedSection == MainSection.Statistics) {
                 AnalyticsScreen(onBack = null)
             } else if (selectedSection == MainSection.Study) {
@@ -648,15 +664,15 @@ internal fun ScheduleScreen(
             selectedSection = mainSection,
             onHome = {
                 settingsSection = null
-                mainSection = MainSection.Schedule
+                openSection(MainSection.Schedule)
             },
-            onPlans = { mainSection = MainSection.Plans },
-            onStatistics = { mainSection = MainSection.Statistics },
+            onPlans = { openSection(MainSection.Plans) },
+            onStatistics = { openSection(MainSection.Statistics) },
             showStatistics = state.isStaff,
-            onSettings = { mainSection = MainSection.Settings },
-            onStudy = { mainSection = MainSection.Study },
+            onSettings = { openSection(MainSection.Settings) },
+            onStudy = { openSection(MainSection.Study) },
             showStudy = !state.isStaff,
-            onNavigator = { mainSection = MainSection.Navigator },
+            onNavigator = { openSection(MainSection.Navigator) },
             showNavigator = campusNavigator != null,
         )
     }
@@ -668,7 +684,7 @@ internal fun ScheduleScreen(
  */
 @Composable
 private fun Modifier.tutorGroupSwipe(groups: List<String>, selected: String?, onSelect: (String) -> Unit): Modifier =
-    swipeThrough(groups, selected, onSelect)
+    swipeThrough(groups, selected, onSelect = onSelect)
 
 /**
  * Swipes sideways through [items]: the content follows the finger, past a threshold the next or the
@@ -676,41 +692,48 @@ private fun Modifier.tutorGroupSwipe(groups: List<String>, selected: String?, on
  * their own swipes: they consume the drag first. Fewer than two items, no gesture.
  */
 @Composable
-internal fun <T> Modifier.swipeThrough(items: List<T>, selected: T?, onSelect: (T) -> Unit): Modifier {
+internal fun <T> Modifier.swipeThrough(items: List<T>, selected: T?, animateSelection: Boolean = true, onSelect: (T) -> Unit): Modifier {
     if (items.size < 2) return this
-    val offset = remember { Animatable(0f) }
+    var offset by remember { mutableFloatStateOf(0f) }
+    var animation by remember { mutableStateOf<Job?>(null) }
+    val select by rememberUpdatedState(onSelect)
     val scope = rememberCoroutineScope()
     val threshold = with(LocalDensity.current) { 96.dp.toPx() }
     val index = items.indexOf(selected)
     return this
-        .pointerInput(items, selected) {
+        .pointerInput(items, selected, animateSelection) {
             detectHorizontalDragGestures(
+                onDragStart = { animation?.cancel() },
                 onDragEnd = {
                     val target = when {
-                        offset.value <= -threshold -> items.getOrNull(index + 1)
-                        offset.value >= threshold -> items.getOrNull(index - 1)
+                        offset <= -threshold -> items.getOrNull(index + 1)
+                        offset >= threshold -> items.getOrNull(index - 1)
                         else -> null
                     }
-                    scope.launch {
+                    animation?.cancel()
+                    animation = scope.launch {
                         if (target != null) {
-                            // Swiped to the left: the next item comes in from the right.
-                            offset.snapTo(-offset.value.sign * size.width / 4f)
-                            onSelect(target)
+                            // Main tabs already animate in AnimatedContent; don't animate the parent as well.
+                            offset = if (animateSelection) -offset.sign * size.width / 4f else 0f
+                            select(target)
                         }
-                        offset.animateTo(0f)
+                        animate(offset, 0f) { value, _ -> offset = value }
                     }
                 },
-                onDragCancel = { scope.launch { offset.animateTo(0f) } },
+                onDragCancel = {
+                    animation?.cancel()
+                    animation = scope.launch { animate(offset, 0f) { value, _ -> offset = value } }
+                },
             ) { change, dragAmount ->
                 change.consume()
                 // Past the first or the last item the content only gives a little.
                 val atEdge = (dragAmount < 0 && index >= items.lastIndex) || (dragAmount > 0 && index <= 0)
-                scope.launch { offset.snapTo(offset.value + dragAmount * if (atEdge) 0.25f else 1f) }
+                offset += dragAmount * if (atEdge) 0.25f else 1f
             }
         }
         .graphicsLayer {
-            translationX = offset.value
-            alpha = 1f - (abs(offset.value) / size.width.coerceAtLeast(1f)).coerceIn(0f, 0.5f)
+            translationX = offset
+            alpha = 1f - (abs(offset) / size.width.coerceAtLeast(1f)).coerceIn(0f, 0.5f)
         }
 }
 

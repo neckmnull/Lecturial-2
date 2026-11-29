@@ -306,6 +306,7 @@ class ScheduleViewModel(
      * otherwise the first one opens. An empty list is ignored: a tutor leaves by picking another role.
      */
     fun setTutorGroups(groups: List<String>) {
+        if (!_state.value.tutorUnlocked) return
         val clean = groups.map(String::trim).filter(String::isNotEmpty).distinct()
         if (clean.isEmpty()) return
         val current = _state.value

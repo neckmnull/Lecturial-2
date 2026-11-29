@@ -22,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -74,24 +73,45 @@ internal class CampusNavigatorHolder(private val activity: Activity) {
     /** The map as it was last left, slid in and out in its place (its GL surface can't move with the tab). */
     var snapshot by mutableStateOf<ImageBitmap?>(null)
         private set
-    private var leaving = false
+    var pendingRoom by mutableStateOf<String?>(null)
+        private set
+    private var afterSnapshot: (() -> Unit)? = null
+    private var snapshotGeneration = 0
 
     /** Takes a [snapshot] of the live map, then [then] (which switches the tab). */
     fun leave(then: () -> Unit) {
         val live = screen
-        if (live == null || !settled || leaving) { then(); return }
-        leaving = true
+        if (live == null || !settled) { then(); return }
+        val capturing = afterSnapshot != null
+        afterSnapshot = then
+        if (capturing) return
+        val generation = ++snapshotGeneration
         live.snapshot(SNAPSHOT_SCALE) { bitmap ->
-            leaving = false
+            if (generation != snapshotGeneration) return@snapshot
             bitmap?.let { snapshot = it.asImageBitmap() }
-            then()
+            val next = afterSnapshot
+            afterSnapshot = null
+            next?.invoke()
         }
+    }
+    fun cancelLeave() {
+        snapshotGeneration++
+        afterSnapshot = null
+    }
+
+    /** Queue the destination; constructing the Android/GL view waits for the tab animation. */
+    fun routeTo(room: String) {
+        pendingRoom = room
+        snapshot = null
     }
     var askPermissions: (Array<String>) -> Unit = {}
     var pickFile: (Intent) -> Unit = {}
 
-    /** Opens the map, with a route to [room] («α4.1», «К9») when given: the navigator's extra «to» is a search query. */
-    fun open(room: String? = null) {
+    /** Opens the map with the queued room («α4.1», «К9»); the navigator's extra «to» is a search query. */
+    fun open() {
+        val room = pendingRoom
+        pendingRoom = null
+        if (screen != null && room == null) return
         val request = request()
         if (room != null) request.putExtra("to", room)
         screen?.onNewIntent(request) ?: create(request)
@@ -99,10 +119,13 @@ internal class CampusNavigatorHolder(private val activity: Activity) {
 
     /** Lecturial's colours changed: an open navigator is rebuilt in them. */
     fun recolor() {
+        snapshot = null
         screen?.onNewIntent(request())
     }
 
     fun release(forGood: Boolean) {
+        cancelLeave()
+        snapshot = null
         screen?.let { destroy(it, forGood) }
         screen = null
     }
@@ -160,7 +183,7 @@ internal fun rememberCampusNavigator(enabled: Boolean): CampusNavigatorHolder? {
  */
 @Composable
 internal fun CampusNavigatorLayer(holder: CampusNavigatorHolder, visible: Boolean, onLeave: () -> Unit) {
-    LaunchedEffect(visible) { if (visible && holder.screen == null) holder.open() }
+    LaunchedEffect(visible, holder.pendingRoom) { if (visible) holder.open() }
     val screen = holder.screen ?: return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(screen, lifecycle, visible) {
@@ -209,12 +232,6 @@ internal fun CampusNavigatorLayer(holder: CampusNavigatorHolder, visible: Boolea
     }
 }
 
-/** The navigator tab's live content. Kept as a separate entry point for the tab transition. */
-@Composable
-internal fun CampusNavigatorTab(holder: CampusNavigatorHolder, onLeave: () -> Unit) {
-    CampusNavigatorLayer(holder = holder, visible = true, onLeave = onLeave)
-}
-
 /**
  * What the «Навигатор» tab shows while it slides in or out: the map as it was left, or the map's ground and a loading
  * indicator before the first visit. Once [settled], nothing: the live map under it shows through.
@@ -222,8 +239,11 @@ internal fun CampusNavigatorTab(holder: CampusNavigatorHolder, onLeave: () -> Un
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun CampusNavigatorPlaceholder(holder: CampusNavigatorHolder, settled: Boolean) {
-    SideEffect { holder.settled = settled }
-    if (settled) return
+    if (settled && holder.screen != null) {
+        // Keep the transition's measured size stable when its picture gives way to the live layer.
+        Box(Modifier.fillMaxSize())
+        return
+    }
     val snapshot = holder.snapshot
     if (snapshot != null) {
         NavigatorPicture(snapshot)
