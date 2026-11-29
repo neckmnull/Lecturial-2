@@ -6,7 +6,7 @@
 **Неофициальное приложение с расписанием Университета «Сириус» для Android.**<br />
 Работает без интернета, показывает оценки из личного кабинета и само раскладывает домашку по свободному времени.
 
-<a href="https://github.com/neckmnull/Lecturial-2/releases/download/v1.14.0-beta.1/Lecturial-2-v1.14.0-beta.1.apk"><img src="https://img.shields.io/badge/Скачать_APK-v1.14.0--beta.1-345EBC?style=for-the-badge&amp;logo=android&amp;logoColor=11141A&amp;labelColor=EEF1F7" alt="Скачать Lecturial 2 v1.14.0-beta.1" /></a>
+<a href="https://github.com/neckmnull/Lecturial-2/releases/download/v1.14.0/Lecturial-2-v1.14.0.apk"><img src="https://img.shields.io/badge/Скачать_APK-v1.14.0-345EBC?style=for-the-badge&amp;logo=android&amp;logoColor=11141A&amp;labelColor=EEF1F7" alt="Скачать Lecturial 2 v1.14.0" /></a>
 <a href="https://t.me/lecturial_2"><img src="https://img.shields.io/badge/Telegram--канал-11141A?style=for-the-badge&amp;logo=telegram&amp;logoColor=8AABFF" alt="Telegram-канал @lecturial_2" /></a>
 
 <sub><a href="./README.en.md">English version</a></sub>
@@ -39,11 +39,13 @@
 - **Виджет «Сегодня»**, напоминания перед парой и уведомление с текущей парой.
 - **Календари.** Пары и планы попадают в Google Календарь или Outlook.
 - **Статистика.** Свободные аудитории, нагрузка групп и преподавателей, общие окна.
+- **Тьюторский режим.** Несколько групп, их статистика и уведомления об изменениях расписания; вход по персональному коду.
+- **Навигатор по зданию (бета).** Отдельная вкладка с картой НТУ, поиском и маршрутом до аудитории. Включается в **Настройки → Бета-функции** на Android 10+.
 - **Оформление.** Material You, 16 готовых тем, свои палитры и живые обои.
 
 ## Установка
 
-1. Скачай [`Lecturial-2-v1.14.0-beta.1.apk`](https://github.com/neckmnull/Lecturial-2/releases/download/v1.14.0-beta.1/Lecturial-2-v1.14.0-beta.1.apk). Если приложение уже стоит, обнови его прямо в нём: **Настройки → О приложении → Обновления**.
+1. Скачай [`Lecturial-2-v1.14.0.apk`](https://github.com/neckmnull/Lecturial-2/releases/download/v1.14.0/Lecturial-2-v1.14.0.apk). Если приложение уже стоит, обнови его прямо в нём: **Настройки → О приложении → Обновления**.
 2. Если Android спросит, разреши установку из браузера или файлового менеджера.
 3. Открой APK и установи. При первом запуске приложение поможет выбрать группу и всё настроить.
 
@@ -51,7 +53,7 @@
 <summary>Как проверить, что APK настоящий</summary>
 
 ```text
-SHA-256  097716f7edc4f053a25724e448480886d9ab0d570958aa911ac5b95823b3bfc7
+SHA-256  95954eb7c32bd1a9f2aa30ef1c136271f33fe42e51255a2bb7d11f776ab5a96c
 Пакет    com.rassvet.lecturial2
 ```
 

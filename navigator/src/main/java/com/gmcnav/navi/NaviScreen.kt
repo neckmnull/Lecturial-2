@@ -24,6 +24,7 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
@@ -312,11 +313,25 @@ class NaviScreen(
         android.graphics.Canvas(ui).apply { scale(scale, scale); root.draw(this) }
         if (!::gl.isInitialized || gl.width == 0 || gl.visibility != View.VISIBLE) { done(ui); return }
         val out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
-        android.view.PixelCopy.request(gl, out, { result ->
-            if (result == android.view.PixelCopy.SUCCESS) {
-                android.graphics.Canvas(out).drawBitmap(ui, 0f, 0f, null); ui.recycle(); done(out)
-            } else { out.recycle(); done(ui) }
-        }, main)
+        // A surface may disappear during backgrounding or rotation. Never block a tab switch on readback.
+        var finished = false
+        val timeout = Runnable { if (!finished) { finished = true; done(ui) } }
+        main.postDelayed(timeout, 150)
+        try {
+            android.view.PixelCopy.request(gl, out, { result ->
+                main.removeCallbacks(timeout)
+                if (finished) { out.recycle(); return@request }
+                finished = true
+                if (result == android.view.PixelCopy.SUCCESS) {
+                    android.graphics.Canvas(out).drawBitmap(ui, 0f, 0f, null); ui.recycle(); done(out)
+                } else { out.recycle(); done(ui) }
+            }, main)
+        } catch (_: IllegalArgumentException) {
+            main.removeCallbacks(timeout)
+            finished = true
+            out.recycle()
+            done(ui)
+        }
     }
 
     // ------------------------------------------------------------------ insets, screen sizes
@@ -409,7 +424,12 @@ class NaviScreen(
         val W = root.width.toFloat(); val H = root.height.toFloat()
         var left = insL + dp(16f); val right = W - insR - dp(76f); val top = insT + dp(52f); var bottom = H - insB - dp(12f)
         val p: View = when (mode) { Mode.PLAN -> planSheet; Mode.GUIDE -> etaSheet; else -> browseBar }
-        val vis = when (p) { is DragSheet -> p.restingVisible(); else -> if (p.visibility == View.VISIBLE) (H - p.top).toInt() else 0 }
+        // The bottom bar can still have top=0 during its first layout after attaching to Compose.
+        // Its measured height and bottom margin describe the resting coverage without that transient position.
+        val vis = when (p) {
+            is DragSheet -> p.restingVisible()
+            else -> if (p.visibility == View.VISIBLE) p.height + ((p.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0) else 0
+        }
         if (vis > 0) { if (landscape() && p.width < W * 0.7f) left = max(left, p.right + dp(16f)) else bottom = H - vis - dp(12f) }
         if (bottom - top < dp(120f)) bottom = top + dp(120f)
         return RectF(left, top, max(left + dp(80f), right), bottom)
@@ -599,6 +619,8 @@ class NaviScreen(
     fun onStop() {
         if (!visible) return
         visible = false
+        main.removeCallbacks(statusTick)
+        voice.stopAll()
         // Inside Lecturial: no Wi-Fi scans or location while the navigator is hidden behind another tab or another app.
         if (sourceOn && !pausedHidden) { pos.stop(); stopGeo(); pausedHidden = true }
     }
@@ -1354,13 +1376,15 @@ class NaviScreen(
 
     private fun buildBrowseBar() {
         browseBar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; noClip() }
-        val where = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = ripple(Ya.FIELD, 22)
-            setPadding(dp(18), dp(14), dp(24), dp(14)); elevation = dp(3).toFloat(); setOnClickListener { openSearch(false) } }
-        where.addView(icon(R.drawable.ya_route, 26, Ya.ICON)); where.addView(text("Куда?", 20, Ya.TEXT).apply { setPadding(dp(12), 0, 0, 0); maxLines = 1 })
-        browseBar.addView(where, llp(WRAP, WRAP).apply { bottomMargin = dp(10) })
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = round(Ya.SURFACE, 22)
-            elevation = dp(6).toFloat(); setPadding(dp(8), dp(10), dp(8), dp(10)) }
+        val where = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = ripple(Ya.FIELD, 28)
+            minimumHeight = dp(56); isFocusable = true; contentDescription = "Найти аудиторию"
+            setPadding(dp(16), dp(14), dp(24), dp(14)); elevation = dp(3).toFloat(); setOnClickListener { openSearch(false) } }
+        where.addView(icon(R.drawable.ya_search, 24, Ya.ICON)); where.addView(text("Найти аудиторию", 16, Ya.TEXT2).apply { setPadding(dp(16), 0, 0, 0); maxLines = 1 })
+        browseBar.addView(where, llp(MATCH, WRAP).apply { bottomMargin = dp(12) })
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = round(Ya.SURFACE, 28)
+            elevation = dp(3).toFloat(); setPadding(dp(8), dp(10), dp(8), dp(10)) }
         fun item(res: Int, label: String, on: () -> Unit) = LinearLayout(this).apply {
+            minimumHeight = dp(48); isFocusable = true; contentDescription = label
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; background = ripple(Ya.SURFACE, 16); setOnClickListener { on() }
             setPadding(0, dp(4), 0, dp(4))
             addView(icon(res, 28, Ya.ICON), llp(dp(28), dp(28)).apply { gravity = Gravity.CENTER_HORIZONTAL })
@@ -1394,7 +1418,7 @@ class NaviScreen(
      * Swipe down / ✕ / back: the route is cancelled (see [closePlan]).
      */
     private fun buildPlanSheet() {
-        planSheet = DragSheet(this).apply { background = topRound(Ya.SURFACE, 26); elevation = dp(8).toFloat(); collapsible = true; dismissible = true
+        planSheet = DragSheet(this).apply { background = topRound(Ya.SURFACE, 28); elevation = dp(3).toFloat(); collapsible = true; dismissible = true
             maxHeightFrac = 0.92f; onDismiss = { closePlan() } }
         val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(16), dp(14)) }
         c.addView(handle { planSheet.toggle() }, llp(MATCH, dp(22)))
@@ -1564,7 +1588,7 @@ class NaviScreen(
     // ---------------------------------------------------------------- guidance panel
     /** ETA panel: remaining distance / arrival / minutes + progress; swipe up for overview, sound, closure, finish. */
     private fun buildEta() {
-        etaSheet = DragSheet(this).apply { background = topRound(Ya.SURFACE, 22); elevation = dp(8).toFloat(); collapsible = true; dismissible = false
+        etaSheet = DragSheet(this).apply { background = topRound(Ya.SURFACE, 28); elevation = dp(3).toFloat(); collapsible = true; dismissible = false
             maxHeightFrac = 0.8f }
         val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(12), dp(12)) }
         c.addView(handle { etaSheet.toggle() }, llp(MATCH, dp(18)))
@@ -1644,7 +1668,8 @@ class NaviScreen(
         // query
         val q = EditText(this).apply {
             hint = if (editFrom) "Откуда: номер, название, лифт…" else "Куда: номер, название, лифт…"
-            textSize = 18f; setSingleLine(); background = round(Ya.FIELD, 14); setPadding(dp(16), dp(12), dp(16), dp(12))
+            setTextColor(Ya.TEXT); setHintTextColor(Ya.TEXT2); highlightColor = Ya.ACCENT_BG; typeface = Ya.typeface(false)
+            textSize = 16f; setSingleLine(); background = round(Ya.FIELD, 28); minimumHeight = dp(56); setPadding(dp(24), dp(12), dp(24), dp(12))
             imeOptions = EditorInfo.IME_ACTION_SEARCH
         }
         scr.addView(q, llp(MATCH, WRAP).apply { leftMargin = dp(16); rightMargin = dp(16); topMargin = dp(10) })
@@ -1925,7 +1950,7 @@ class NaviScreen(
             holder.addView(dim, lp(MATCH, MATCH)); dim.animate().alpha(1f).setDuration(200).start()
         }
         val card = DragSheet(this).apply {
-            background = topRound(Ya.SURFACE, 26); elevation = dp(12).toFloat(); dismissible = true; maxHeightFrac = 0.88f; topGap = insT + dp(8)
+            background = topRound(Ya.SURFACE, 28); elevation = dp(3).toFloat(); dismissible = true; maxHeightFrac = 0.88f; topGap = insT + dp(8)
             setPadding(0, dp(10), 0, dp(16) + insB); maxWidthPx = sideWidth()
             scrollTarget = content as? ScrollView
         }

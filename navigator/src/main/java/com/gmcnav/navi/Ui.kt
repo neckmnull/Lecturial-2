@@ -83,6 +83,7 @@ object Ya {
 
     private var regular: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     private var medium: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private var fontsLoaded = false
 
     fun typeface(bold: Boolean): Typeface = if (bold) medium else regular
 
@@ -109,10 +110,12 @@ object Ya {
 
     /** Lecturial's Manrope (its font resources share the app's package); the system sans otherwise. */
     fun loadFonts(ctx: Context) {
+        if (fontsLoaded) return
         fun font(name: String): Typeface? = ctx.resources.getIdentifier(name, "font", ctx.packageName).takeIf { it != 0 }
             ?.let { runCatching { ctx.resources.getFont(it) }.getOrNull() }
         font("manrope_medium")?.let { regular = it }
         font("manrope_bold")?.let { medium = it }
+        fontsLoaded = true
     }
 }
 
@@ -138,6 +141,7 @@ fun Context.icon(res: Int, sizeDp: Int, tint: Int? = Ya.ICON): ImageView = Image
 
 /** Floating map button, a Material 3 FAB: surface colour, 16 dp corners (a circle when [round]), level-3 elevation. */
 fun Context.mapButton(res: Int, tint: Int = Ya.ICON, round: Boolean = false, onClick: () -> Unit): FrameLayout = FrameLayout(this).apply {
+    minimumWidth = dp(48); minimumHeight = dp(48); isFocusable = true
     background = ripple(Ya.SURFACE, if (round) 28 else 16)
     elevation = dp(3).toFloat()
     addView(ImageView(context).apply { setImageResource(res); imageTintList = ColorStateList.valueOf(tint) },
