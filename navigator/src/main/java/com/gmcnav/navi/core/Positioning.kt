@@ -194,15 +194,15 @@ class ParticleFilter(val b: Building, val n: Int = 1200, seed: Long = 7, val use
             for (c in connPts) {
                 if (c.fi != fi[i] || hypot(px[i] - c.x, py[i] - c.y) > c.r) continue
                 var others = c.conn.floors.filter { b.fi(it) != fi[i] && c.conn.pos[it] != null }
-                if (baro != 0) others = others.filter { (b.fi(it) - fi[i]) * baro > 0 }.ifEmpty { others }
+                // "up" on the top floor (or "down" on the bottom one): no floor agrees with the event, the particle stays
+                if (baro != 0) others = others.filter { (b.fi(it) - fi[i]) * baro > 0 }
                 if (others.isEmpty()) break
                 val tf = others[rnd.nextInt(others.size)]
-                val dir = if (b.fi(tf) > fi[i]) 1 else -1
                 val tp = c.conn.pos.getValue(tf); val tfi = b.fi(tf)
                 var nx = tp[0] + gauss(); var ny = tp[1] + gauss()
                 if (!b.passableXY(tfi, nx, ny)) { val cc = b.snapXY(tfi, tp[0], tp[1], 3.0); if (cc < 0) break; nx = b.xOf(cc % b.cols); ny = b.yOf(cc / b.cols) }
                 fi[i] = tfi; px[i] = nx; py[i] = ny
-                w[i] *= when { baro == 0 -> 0.5; baro == dir -> 1.0; else -> 0.2 }
+                if (baro == 0) w[i] *= 0.5
                 break
             }
         }

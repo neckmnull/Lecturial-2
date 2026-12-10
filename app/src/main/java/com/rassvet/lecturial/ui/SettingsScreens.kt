@@ -635,6 +635,7 @@ internal fun AboutScreen(
     modifier: Modifier = Modifier,
     onBack: () -> Unit,
     onOpenPrivacy: () -> Unit,
+    onOpenTerms: () -> Unit,
     onCheckForUpdates: () -> Unit,
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: (AppUpdateState.ReadyToInstall) -> Unit,
@@ -685,6 +686,7 @@ internal fun AboutScreen(
             }
         }
         SettingsNavigationRow("Политика конфиденциальности", "Данные и их хранение", onOpenPrivacy)
+        SettingsNavigationRow("Пользовательское соглашение", "Условия использования приложения", onOpenTerms)
         SettingsNavigationRow("Первичная настройка", "Пройти знакомство с приложением заново", FirstRun::replay)
         Spacer(Modifier.height(12.dp))
     }
@@ -849,11 +851,11 @@ internal fun PrivacyScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
         )
         PrivacySection(
             "Куда передаются данные",
-            "Расписание загружается с schedule.siriusuniversity.ru, данные личного кабинета — с lks.siriusuniversity.ru, новые версии — с GitHub, всё по HTTPS. Если включить синхронизацию, пары и планы записываются в выбранный Google Календарь или в Outlook (Microsoft). Своих серверов у приложения нет.",
+            "Расписание загружается с schedule.siriusuniversity.ru, данные личного кабинета — с lks.siriusuniversity.ru, новые версии — с GitHub, всё по HTTPS. Если включить синхронизацию, пары и планы записываются в выбранный Google Календарь или в Outlook (Microsoft). Чтобы реже нагружать сайт университета, расписание групп хранится в общем кэше Lecturial (Supabase): туда передаются только название группы, даты недели и случайный номер установки, без имени и местоположения. Если включить бета-функцию «Расписание по Bluetooth», телефоны одной группы передают друг другу расписание напрямую.",
         )
         PrivacySection(
             "Навигатор по зданию",
-            "Навигатор определяет, где вы в здании НТУ, по сканам Wi-Fi, шагам и компасу прямо на телефоне. Для этого Android спрашивает доступ к местоположению при первом открытии навигатора. Пока он не открыт на экране, местоположение приложению не доступно. Карта здания встроена в приложение, навигатор ничего не отправляет в сеть.",
+            "Навигатор определяет, где вы в здании НТУ, по сканам Wi-Fi, шагам и компасу прямо на телефоне. Для этого Android спрашивает доступ к местоположению при первом открытии навигатора. Пока он не открыт на экране, местоположение приложению не доступно. Карта здания не встроена в приложение: она загружается в зашифрованном виде только после входа в личный кабинет. Чтобы проверить вход, приложение один раз передаёт cookie сессии ЛКС функции Lecturial в Yandex Cloud, которая открывает с ними ЛКС и сразу их забывает. Выход из ЛКС удаляет карту с телефона. Местоположение навигатор никуда не отправляет.",
         )
         PrivacySection(
             "Как данные защищены",
@@ -867,7 +869,7 @@ internal fun PrivacyScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
 }
 
 @Composable
-private fun PrivacySection(title: String, text: String) {
+internal fun PrivacySection(title: String, text: String) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,

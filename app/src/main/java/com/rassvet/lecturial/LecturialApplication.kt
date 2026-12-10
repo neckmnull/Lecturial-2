@@ -70,6 +70,9 @@ class LecturialApplication : Application() {
 
     /** The student's personal account: grades, attendance, session, notifications and news. */
     val lks by lazy { LksRepository(this) }
+
+    /** The navigator's building data, given only to a signed-in LKS account. */
+    val navigatorPack by lazy { com.rassvet.lecturial.data.navigator.NavigatorPack(this, lks) }
     val dayPlanner by lazy { DayPlannerStore(this) }
 
     /** Notes of the ИОП-ИТ groups' past pairs on Сириус Wiki. */

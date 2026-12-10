@@ -42,8 +42,8 @@ android {
         applicationId = "com.rassvet.lecturial2"
         minSdk = 26
         targetSdk = 37
-        versionCode = 49
-        versionName = "1.15.0"
+        versionCode = 50
+        versionName = "1.15.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Application (client) ID of the app registered in Microsoft Entra for the Outlook sync.
@@ -54,6 +54,8 @@ android {
         buildConfigField("String", "SUPABASE_KEY", "\"$supabaseKey\"")
         // Public half of the key the server signs shared schedule weeks with (base64 SPKI); not a secret.
         buildConfigField("String", "SNAPSHOT_PUBLIC_KEY", "\"${supabase["SNAPSHOT_PUBLIC_KEY"].orEmpty()}\"")
+        // The Yandex function that gives the navigator's data to a signed-in LKS account (yandex/navi-access); not a secret.
+        buildConfigField("String", "NAVI_ACCESS_URL", "\"${supabase["NAVI_ACCESS_URL"].orEmpty()}\"")
     }
 
     signingConfigs {

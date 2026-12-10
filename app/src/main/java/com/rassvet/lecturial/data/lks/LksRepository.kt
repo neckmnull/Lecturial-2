@@ -166,6 +166,9 @@ class LksRepository(
         }
     }
 
+    /** The session's cookies for a server that checks the sign-in itself (the navigator's data); null when signed out. */
+    internal suspend fun sessionCookies(): String? = mutex.withLock { cookies() }
+
     private fun cookies(): String? = prefs.getString(KEY_COOKIES, null)?.let(secrets::decrypt)?.takeIf { it.isNotBlank() }
 
     // ------------------------------------------------------------------ notifications

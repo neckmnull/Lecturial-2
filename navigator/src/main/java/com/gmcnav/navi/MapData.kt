@@ -47,7 +47,7 @@ class MapData(ctx: Context, val prefix: String = "") {
     val roomTitle = HashMap<Int, String>()
     val conns = ArrayList<Conn>()
     private val nav = HashMap<Int, ShortArray>()
-    private val am = ctx.assets
+    private val am = SitePack.assets(ctx)
 
     init {
         val meta = JSONObject(am.open("${prefix}map/meta.json").bufferedReader(Charsets.UTF_8).readText())

@@ -27,7 +27,7 @@ class MainActivityTest {
     private val plain get() = Intent(app, MainActivity::class.java)
 
     @Before
-    fun skipFirstRunSetup() = FirstRun.markDone(app)
+    fun skipFirstRunSetup() { FirstRun.markDone(app); com.rassvet.lecturial.ui.Terms.accept(app) }
 
     // Not ActivityScenario: it knows its activity by the intent, and the app clears what it has handled.
     private fun opens(intent: Intent, showing: String): Unit = runBlocking {
