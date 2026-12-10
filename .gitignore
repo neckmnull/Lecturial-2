@@ -9,6 +9,8 @@ captures/
 app/build/
 keystore/
 keystore.properties
+# Supabase keys (the secret key is admin access: never commit it or put it in the APK)
+sect.txt
 
 # Kotlin / IDE / local assistant state
 .kotlin/

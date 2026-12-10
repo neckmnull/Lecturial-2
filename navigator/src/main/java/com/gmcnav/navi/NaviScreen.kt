@@ -443,7 +443,8 @@ class NaviScreen(
         if (mapShown) return
         mapShown = true
         // per site: a new map version clears that site's search history (room ids change)
-        runCatching { assets.openFd("${Core.site.prefix}map/places.json").use { it.length } }.getOrNull()?.let { stamp ->
+        // available() is the whole length of a fresh asset stream, compressed or not (openFd fails on compressed ones).
+        runCatching { assets.open("${Core.site.prefix}map/places.json").use { it.available().toLong() } }.getOrNull()?.let { stamp ->
             if (prefs.getLong("mapStamp_${Core.site.id}", -1) != stamp) prefs.edit().putLong("mapStamp_${Core.site.id}", stamp).remove(histKey()).apply()
         }
         data = d

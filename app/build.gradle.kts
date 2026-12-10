@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -12,6 +13,24 @@ val keystoreProperties = Properties().apply {
 }
 val hasReleaseSigning = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
     .all { !keystoreProperties.getProperty(it).isNullOrBlank() }
+
+// Supabase (curators' schedule changes): sect.txt (git-ignored) lines NAME=value. Only the project URL and the
+// publishable key go into the app; the secret key in the same file stays out of it. Missing values turn the feature off.
+val sectLines = rootProject.file("sect.txt").takeIf { it.exists() }?.readLines().orEmpty().map { it.trim() }
+val supabase = sectLines
+    .mapNotNull { line -> line.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() } }
+    .toMap()
+val supabaseUrl = supabase["SUPABASE_URL"].orEmpty().trimEnd('/')
+// A bare sb_publishable_… line counts too (pasted as is from the dashboard).
+val supabaseKey = supabase["SUPABASE_PUBLISHABLE_KEY"] ?: sectLines.firstOrNull { it.startsWith("sb_publishable_") }.orEmpty()
+// The secret key, or a legacy service_role JWT, is admin access to the whole database: never in the APK.
+val supabaseKeyRole = supabaseKey.takeIf { it.startsWith("eyJ") }?.split('.')?.getOrNull(1)
+    ?.let { runCatching { String(Base64.getUrlDecoder().decode(it)) }.getOrNull() }
+    ?.let { Regex("\"role\"\\s*:\\s*\"([^\"]+)\"").find(it)?.groupValues?.get(1) }
+require(!supabaseKey.startsWith("sb_secret_") && supabaseKeyRole != "service_role") {
+    "SUPABASE_PUBLISHABLE_KEY in sect.txt is a secret (admin) key: use the publishable or legacy anon key"
+}
+require(supabaseUrl.isEmpty() || supabaseUrl.startsWith("https://")) { "SUPABASE_URL in sect.txt must be https://…" }
 
 android {
     namespace = "com.rassvet.lecturial"
@@ -31,6 +50,10 @@ android {
         // Not a secret: public clients sign in with PKCE. Empty turns the Outlook sync off.
         val msClientId = providers.gradleProperty("lecturial.msClientId").getOrElse("")
         buildConfigField("String", "MS_CLIENT_ID", "\"$msClientId\"")
+        buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
+        buildConfigField("String", "SUPABASE_KEY", "\"$supabaseKey\"")
+        // Public half of the key the server signs shared schedule weeks with (base64 SPKI); not a secret.
+        buildConfigField("String", "SNAPSHOT_PUBLIC_KEY", "\"${supabase["SNAPSHOT_PUBLIC_KEY"].orEmpty()}\"")
     }
 
     signingConfigs {
@@ -81,9 +104,6 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
-
-    // The navigator's floor plans are opened with openFd, which needs them stored uncompressed.
-    androidResources { noCompress += "bin" }
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"

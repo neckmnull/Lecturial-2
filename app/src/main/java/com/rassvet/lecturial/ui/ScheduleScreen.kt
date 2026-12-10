@@ -310,6 +310,12 @@ internal fun ScheduleScreen(
     val campusRoute: ((String) -> Unit)? = remember(campusNavigator) {
         campusNavigator?.let { navigator -> { room -> navigator.cancelLeave(); navigator.routeTo(room); mainSection = MainSection.Navigator } }
     }
+    // A signed-in curator of the open group edits its pairs from their cards; a change shows after a refresh.
+    val curatorAccount = (context.applicationContext as LecturialApplication).curator
+    val curator by curatorAccount.curator.collectAsState()
+    val curatorEdit = remember(curator, state.selectedGroup, onRefresh) {
+        state.selectedGroup?.takeIf { curator?.groups?.contains(it) == true }?.let { CuratorEdit(it, curatorAccount, onRefresh) }
+    }
     // Turned off while open: back to the schedule.
     LaunchedEffect(campusNavigator) {
         if (campusNavigator == null && mainSection == MainSection.Navigator) mainSection = MainSection.Schedule
@@ -554,6 +560,11 @@ internal fun ScheduleScreen(
                         modifier = nestedModifier,
                         onBack = { settingsSection = null },
                     )
+                    SettingsDestination.Curator -> CuratorPanelScreen(
+                        modifier = nestedModifier,
+                        onChanged = onRefresh,
+                        onBack = { settingsSection = null },
+                    )
                     SettingsDestination.Privacy -> PrivacyScreen(
                         modifier = nestedModifier,
                         onBack = { settingsSection = SettingsDestination.About },
@@ -574,6 +585,7 @@ internal fun ScheduleScreen(
                         onOpenGoogleCalendar = { settingsSection = SettingsDestination.GoogleCalendar },
                         onOpenAbout = { settingsSection = SettingsDestination.About },
                         onOpenGuide = { settingsSection = SettingsDestination.Guide },
+                        onOpenCurator = { settingsSection = SettingsDestination.Curator },
                         onDeadlineReminderDaysChanged = onDeadlineReminderDaysChanged,
                         onLessonAlertsPause = onLessonAlertsPause,
                         onScheduleWeeksBackChanged = onScheduleWeeksBackChanged,
@@ -639,7 +651,7 @@ internal fun ScheduleScreen(
                         )
                     },
                 ) {
-                    CompositionLocalProvider(LocalCampusRoute provides campusRoute) {
+                    CompositionLocalProvider(LocalCampusRoute provides campusRoute, LocalCuratorEdit provides curatorEdit) {
                         ScheduleContent(
                             state = state,
                             rows = scheduleRows,

@@ -10,6 +10,10 @@ import com.rassvet.lecturial.data.devicecalendar.DeviceCalendarSync
 import com.rassvet.lecturial.data.lks.LksRepository
 import com.rassvet.lecturial.data.outlook.OutlookSync
 import com.rassvet.lecturial.data.network.SiriusScheduleDataSource
+import com.rassvet.lecturial.data.supabase.CuratedScheduleSource
+import com.rassvet.lecturial.data.supabase.CuratorAccount
+import com.rassvet.lecturial.data.supabase.SharedSchedule
+import com.rassvet.lecturial.data.supabase.SupabaseSchedule
 import com.rassvet.lecturial.data.network.GitHubUpdateChecker
 import com.rassvet.lecturial.notify.LessonAlerts
 import com.rassvet.lecturial.notify.DeadlineAlerts
@@ -27,6 +31,9 @@ class LecturialApplication : Application() {
         GitHubUpdateChecker(installedApk = File(applicationInfo.sourceDir).takeIf { BuildConfig.BUILD_TYPE == "release" })
     }
     val updatesDirectory by lazy { File(cacheDir, "updates") }
+    val supabase by lazy { SupabaseSchedule(cache = File(filesDir, "curated")) }
+    val curator by lazy { CuratorAccount(this) }
+    val sharedSchedule by lazy { SharedSchedule(this) }
     val studyPlanRepository by lazy {
         StudyPlanRepository(database) {
             TodayScheduleWidget.updateAll(this)
@@ -36,12 +43,13 @@ class LecturialApplication : Application() {
         }
     }
     val analyticsRepository by lazy {
-        ScheduleAnalyticsRepository(this, database, { SiriusScheduleDataSource() })
+        ScheduleAnalyticsRepository(this, database, { CuratedScheduleSource(SiriusScheduleDataSource(), supabase) })
     }
     val repository by lazy {
         ScheduleRepository(
             database = database,
-            remote = SiriusScheduleDataSource(),
+            // Curators' changes in Supabase win over the site.
+            remote = CuratedScheduleSource(SiriusScheduleDataSource(), supabase, sharedSchedule),
             extracurricularChoice = { preferences.extracurricularChoice.first() },
             onCacheUpdated = {
                 TodayScheduleWidget.updateAll(this)

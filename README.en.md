@@ -46,7 +46,7 @@ It works offline, shows grades from the student account and fits homework into y
 Download [`Lecturial-2-v1.14.0.apk`](https://github.com/neckmnull/Lecturial-2/releases/download/v1.14.0/Lecturial-2-v1.14.0.apk), allow installs from your browser if Android asks, and open it. Installed versions update from **Settings → About → Updates**.
 The SHA-256 of every release is in the [Russian README](./README.md#установка) and the release notes. Android 8.0 or newer.
 
-Lecturial 2 is an independent project, not an official Sirius University app. It reads the university's schedule website, so a change there can break loading until the next update.
+Lecturial 2 is a non-commercial experiment, made for free to help a friend. It is not an official app and is made without any cooperation with, or affiliation to, Sirius University or the Sirius NTU. It reads the university's schedule website, so a change there can break loading until the next update.
 
 ## Developers
 

@@ -129,6 +129,8 @@ internal fun LessonDetailsSheet(lesson: ScheduleRow.Lesson, onDismiss: () -> Uni
                     }
                 }
             }
+            val curatorEdit = LocalCuratorEdit.current
+            if (curatorEdit != null && lesson.date != null) CuratorLessonActions(lesson, lesson.date, curatorEdit, onDone = onDismiss)
         }
     }
 }
