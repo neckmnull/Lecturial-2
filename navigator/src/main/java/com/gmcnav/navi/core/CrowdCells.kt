@@ -34,7 +34,7 @@ class CrowdCells {
         if (cell.n >= 1000) return
         cell.n++
         for ((bssid, rssi) in s.ap) {
-            if (!rssi.isFinite()) continue
+            if (!rssi.isFinite() || (cell.ap.size >= MAX_APS && bssid !in cell.ap)) continue
             val mean = cell.ap.getOrPut(bssid) { Mean(0.0, 0) }
             mean.sum += rssi.toDouble()
             mean.count++
@@ -71,7 +71,7 @@ class CrowdCells {
                 val o = row.obj()
                 val key = Key(integer(o["f"]), integer(o["x"]), integer(o["y"]))
                 val cell = Cell(integer(o["n"]))
-                require(cell.n in 1..1000 && key !in cells)
+                require(cell.n in 1..1000 && key !in cells && o["ap"].obj().size <= MAX_APS)
                 for ((bssid, value) in o["ap"].obj()) {
                     val pair = value.arr()
                     require(pair.size == 2)
@@ -89,5 +89,10 @@ class CrowdCells {
         val number = value.dbl()
         require(number.isFinite() && number == number.toInt().toDouble())
         return number.toInt()
+    }
+
+    private companion object {
+        /** Export sends the 60 strongest; more stored per cell is only memory (a busy hall sees hundreds of hotspots). */
+        const val MAX_APS = 200
     }
 }

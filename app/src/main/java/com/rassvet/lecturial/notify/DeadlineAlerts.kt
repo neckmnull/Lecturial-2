@@ -32,6 +32,7 @@ object DeadlineAlerts {
     private const val CHANNEL_ID = "plan_deadlines"
     private const val PREFS = "deadline_alerts"
     private const val KEY_CODES = "codes"
+    private const val MAX_ALARMS = 150
     private const val EXTRA_PLAN_ID = "plan_id"
     private const val EXTRA_TITLE = "title"
     private const val EXTRA_TYPE = "type"
@@ -94,6 +95,15 @@ object DeadlineAlerts {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setContentIntent(openApp)
+                // personal plan titles stay off the lock screen
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(
+                    NotificationCompat.Builder(context, CHANNEL_ID)
+                        .setSmallIcon(R.drawable.ic_stat_lecturial)
+                        .setContentTitle("Напоминание о плане")
+                        .setColor(ACCENT)
+                        .build(),
+                )
                 .build()
             NotificationManagerCompat.from(context).notify(notificationId(planId, daysBefore, minutesBefore), notification)
         }
@@ -113,7 +123,8 @@ object DeadlineAlerts {
         val alarmManager = app.getSystemService(AlarmManager::class.java) ?: return
         val exact = Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()
         val codes = linkedSetOf<Int>()
-        reminders.forEach { reminder ->
+        // Android allows 500 alarms per app (lessons + deadlines + updates): the nearest ones only, later ones on the next refresh
+        reminders.sortedBy { it.triggerAtMillis }.take(MAX_ALARMS).forEach { reminder ->
             val code = requestCode(
                 reminder.plan.id,
                 reminder.daysBefore,
@@ -126,16 +137,13 @@ object DeadlineAlerts {
                 alarmIntent(app, reminder.plan, reminder.daysBefore, reminder.minutesBefore),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            if (exact) {
-                runCatching {
-                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, reminder.triggerAtMillis, pending)
-                }.getOrElse {
-                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, reminder.triggerAtMillis, pending)
-                }
-            } else {
+            codes += code  // kept before setting: a failed call must not leave an alarm we can't cancel
+            runCatching {
+                if (exact) alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, reminder.triggerAtMillis, pending)
+                else alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, reminder.triggerAtMillis, pending)
+            }.recoverCatching {
                 alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, reminder.triggerAtMillis, pending)
             }
-            codes += code
         }
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putStringSet(KEY_CODES, codes.map(Int::toString).toSet()) }
     }

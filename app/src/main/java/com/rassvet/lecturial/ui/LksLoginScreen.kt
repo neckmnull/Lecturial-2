@@ -92,7 +92,9 @@ internal fun LksLoginScreen(onSignedIn: (cookies: String) -> Unit, onClose: () -
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 val url = request.url
-                                if (!request.isForMainFrame || (url.scheme == "https" && isUniversityHost(url.host))) return false
+                                // frames of the page (captcha and the like) stay, but only over https
+                                if (!request.isForMainFrame) return url.scheme != "https"
+                                if (url.scheme == "https" && isUniversityHost(url.host)) return false
                                 // Other sites open in the browser, away from the sign-in page and its cookies.
                                 if (url.scheme == "https" || url.scheme == "http") {
                                     runCatching { view.context.startActivity(Intent(Intent.ACTION_VIEW, url)) }
@@ -107,7 +109,7 @@ internal fun LksLoginScreen(onSignedIn: (cookies: String) -> Unit, onClose: () -
                             override fun onPageFinished(view: WebView, url: String?) {
                                 loading = false
                                 val address = url.orEmpty()
-                                if (address.toUri().host != LksClient.BASE.toUri().host || done) return
+                                if (address.toUri().scheme != "https" || address.toUri().host != LksClient.BASE.toUri().host || done) return
                                 if (address.contains("/login") || address.contains("password")) {
                                     // "Remember me" keeps the session for weeks instead of hours.
                                     view.evaluateJavascript(

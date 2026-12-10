@@ -22,6 +22,7 @@ class PrefixAssets(private val base: AssetSource, private val prefix: String) : 
 object Sites {
     /** Outside a site = farther than this beyond its radius (after subtracting the fix accuracy). */
     const val MARGIN_M = 250.0
+    const val MAX_ACC_M = 200.0
 
     fun parse(text: String): List<SiteInfo> = (Json.parse(text).obj()["sites"] as List<*>).map { e ->
         val m = e as Map<*, *>
@@ -45,7 +46,9 @@ object Sites {
     fun detect(sites: List<SiteInfo>, lat: Double, lon: Double, accM: Double = 0.0): Detect {
         var best: SiteInfo? = null; var bd = Double.MAX_VALUE
         for (s in sites) { val d = max(0.0, dist(lat, lon, s.lat, s.lon) - s.radiusM); if (d < bd) { bd = d; best = s } }
-        val inside = best != null && bd - accM <= MARGIN_M
+        // a fix claiming a huge (or broken) accuracy must not count as "inside" every site
+        val acc = if (accM.isFinite() && accM > 0) accM.coerceAtMost(MAX_ACC_M) else 0.0
+        val inside = best != null && bd - acc <= MARGIN_M
         return Detect(if (inside) best else null, best, bd)
     }
 }

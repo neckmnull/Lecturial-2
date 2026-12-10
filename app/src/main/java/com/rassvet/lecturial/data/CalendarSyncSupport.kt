@@ -67,7 +67,10 @@ internal class SyncedEntriesFile(private val file: File) {
         // Written aside and renamed, so a crash mid-write can't leave half a file.
         val partial = File(file.parentFile, file.name + ".part")
         partial.writeText(array.toString())
-        partial.renameTo(file)
+        if (!partial.renameTo(file)) {
+            partial.copyTo(file, overwrite = true)
+            partial.delete()
+        }
     }
 
     fun delete() {

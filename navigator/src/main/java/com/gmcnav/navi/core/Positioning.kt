@@ -66,7 +66,7 @@ class BaroDetector {
     fun evidence(now: Long): Int { val e = last ?: return 0; return if (now - e.tNs < 40_000_000_000L) e.dir else 0 }
 
     fun add(tNs: Long, hpa: Double): Event? {
-        if (hpa < 800 || hpa > 1100) return null
+        if (!hpa.isFinite() || hpa < 800 || hpa > 1100) return null
         if (lp.isNaN()) { lp = hpa; lastT = tNs }
         val dt = (tNs - lastT) / 1e9; lastT = tNs
         if (dt <= 0) return null
@@ -110,7 +110,7 @@ class ParticleFilter(val b: Building, val n: Int = 1200, seed: Long = 7, val use
     val fi = IntArray(n); val px = DoubleArray(n); val py = DoubleArray(n)
     val off = DoubleArray(n); val k = DoubleArray(n); val w = DoubleArray(n)
     /** The barometer event (its time) that already moved this particle: one event moves a particle one time only. */
-    private val movedBy = LongArray(n)
+    private val movedBy = LongArray(n) { Long.MIN_VALUE }
     var initialized = false; private set
     private val rnd = Random(seed)
     private var poorScans = 0
@@ -172,7 +172,7 @@ class ParticleFilter(val b: Building, val n: Int = 1200, seed: Long = 7, val use
             }
             k[i] = 0.9 + rnd.nextDouble() * 0.2
             w[i] = wNew
-            movedBy[i] = 0L
+            movedBy[i] = Long.MIN_VALUE
         }
         normalize()
         initialized = true
@@ -223,11 +223,11 @@ class ParticleFilter(val b: Building, val n: Int = 1200, seed: Long = 7, val use
                 var others = c.conn.floors.filter { b.fi(it) != fi[i] && c.conn.pos[it] != null }
                 // "up" on the top floor (or "down" on the bottom one): no floor agrees with the event, the particle stays
                 if (baro != 0) others = others.filter { (b.fi(it) - fi[i]) * baro > 0 }
-                if (others.isEmpty()) break
+                if (others.isEmpty()) continue
                 val tf = others[rnd.nextInt(others.size)]
                 val tp = c.conn.pos.getValue(tf); val tfi = b.fi(tf)
                 var nx = tp[0] + gauss(); var ny = tp[1] + gauss()
-                if (!b.passableXY(tfi, nx, ny)) { val cc = b.snapXY(tfi, tp[0], tp[1], 3.0); if (cc < 0) break; nx = b.xOf(cc % b.cols); ny = b.yOf(cc / b.cols) }
+                if (!b.passableXY(tfi, nx, ny)) { val cc = b.snapXY(tfi, tp[0], tp[1], 3.0); if (cc < 0) continue; nx = b.xOf(cc % b.cols); ny = b.yOf(cc / b.cols) }
                 fi[i] = tfi; px[i] = nx; py[i] = ny
                 if (baro == 0) w[i] *= 0.5 else movedBy[i] = event
                 break
@@ -503,7 +503,8 @@ class PositionEngine(
         val cur = fix
         if (cur != null && ap.size < 30) {
             val exp = radio.expectedApCount(cur.floor, cur.rawX, cur.rawY)
-            if (exp >= 20 && ap.size < exp * 0.25) { collapsed++; emit(t, "wifi-skip"); return }
+            // known APs, not all: made-up or passing hotspots must not hide a collapsed scan
+            if (exp >= 20 && known < exp * 0.25) { collapsed++; emit(t, "wifi-skip"); return }
         }
         lastWifi = knn.update(m)
         if (!pdr) { emit(t, "wifi"); return }

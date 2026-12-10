@@ -73,9 +73,18 @@ class CuratorAccount(
     }
 
     fun signOut() {
+        val access = session?.access
         session = null
         prefs.edit().remove(KEY_SESSION).apply()
         _curator.value = null
+        if (access != null) runCatching {
+            val request = Request.Builder().url("$url/auth/v1/logout?scope=local")
+                .authed(access).post("".toRequestBody(JSON)).build()
+            http.newCall(request).enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: IOException) = Unit
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) { response.close() }
+            })
+        }
     }
 
     /** The curator's groups again, e.g. after the owner gave them another one. */
@@ -165,7 +174,8 @@ class CuratorAccount(
     private fun sessionFrom(tokens: JsonObject, curator: Curator) = Session(
         access = tokens.getValue("access_token").jsonPrimitive.content,
         refresh = tokens.getValue("refresh_token").jsonPrimitive.content,
-        expiresAtMillis = System.currentTimeMillis() + (tokens["expires_in"]?.jsonPrimitive?.content?.toLongOrNull() ?: 3600) * 1000,
+        expiresAtMillis = System.currentTimeMillis() + (tokens["expires_in"]?.jsonPrimitive?.content?.toLongOrNull() ?: 3600)
+            .coerceIn(0L, 86_400L) * 1000L,
         curator = curator,
     )
 

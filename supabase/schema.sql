@@ -39,7 +39,7 @@ alter table public.schedule_overrides enable row level security;
 -- New projects don't grant table access to the API roles by default; the policies below still decide which rows.
 -- Changes are a soft policy: the app gets what pairs become (schedule_changes below), never the table itself,
 -- who changed a pair or when. Curators see the rows of their own groups through the policy below.
-revoke select on public.schedule_overrides from anon;
+revoke all on public.schedule_overrides, public.curator_groups from anon;
 grant select on public.schedule_overrides to authenticated;
 grant insert, update, delete on public.schedule_overrides to authenticated;
 grant select on public.curator_groups to authenticated;
@@ -79,7 +79,7 @@ create policy "curators write their groups" on public.schedule_overrides
                    where c.user_id = auth.uid() and c.group_name = schedule_overrides.group_name));
 
 -- updated_at follows every edit (the app applies changes in this order).
-create or replace function public.touch_updated_at() returns trigger language plpgsql as $$
+create or replace function public.touch_updated_at() returns trigger language plpgsql set search_path = '' as $$
 begin new.updated_at = now(); return new; end $$;
 drop trigger if exists schedule_overrides_touch on public.schedule_overrides;
 create trigger schedule_overrides_touch before update on public.schedule_overrides
@@ -150,7 +150,7 @@ begin
     if p_group is null or length(p_group) not between 2 and 40 or p_group !~ '^[0-9A-Za-zА-Яа-яЁё./ _-]+$' then
         raise exception 'bad group';
     end if;
-    if p_to < p_from or p_to - p_from > 70 then raise exception 'bad range'; end if;
+    if p_from is null or p_to is null or p_to < p_from or p_to - p_from > 70 then raise exception 'bad range'; end if;
     if p_install is null or length(p_install) not between 8 and 64 then raise exception 'bad install'; end if;
     if not exists (select 1 from public.tracked_groups where group_name = p_group)
         and (select count(*) from public.tracked_groups where refreshed_at is null) >= 300 then
@@ -226,6 +226,7 @@ returns void language plpgsql security definer set search_path = '' as $$
 declare w jsonb;
 begin
     perform lecturial_private.check_refresher(p_token);
+    if p_fetched_at is null or jsonb_typeof(p_weeks) is distinct from 'array' then raise exception 'bad args'; end if;
     if not exists (select 1 from public.tracked_groups where group_name = p_group) then raise exception 'unknown group'; end if;
     if jsonb_array_length(p_weeks) > 6 then raise exception 'too many weeks'; end if;
     for w in select * from jsonb_array_elements(p_weeks) loop
@@ -310,7 +311,7 @@ begin
     if (select count(*) from public.radio_contrib where day = current_date) + jsonb_array_length(p_cells) > 10000 then
         raise exception 'daily limit';
     end if;
-    if (select count(*) from public.radio_contrib) >= 100000 then
+    if (select count(*) from public.radio_contrib) + jsonb_array_length(p_cells) > 100000 then
         raise exception 'table limit';
     end if;
     insert into public.radio_contrib (floor, x, y, n, aps)

@@ -54,6 +54,7 @@ internal object WallpaperFieldCache {
     private fun read(file: File): PatternField? = runCatching {
         DataInputStream(file.inputStream().buffered()).use { input ->
             val n = input.readInt()
+            if (n !in 1..1024 || file.length() != 8L + 8L * n * n) return null
             val level = input.readFloat()
             val values = FloatArray(n * n) { input.readFloat() }
             val arrival = FloatArray(n * n) { input.readFloat() }
@@ -72,7 +73,10 @@ internal object WallpaperFieldCache {
                 field.values.forEach(output::writeFloat)
                 field.arrival.forEach(output::writeFloat)
             }
-            partial.renameTo(file)
+            if (!partial.renameTo(file)) {
+                partial.copyTo(file, overwrite = true)
+                partial.delete()
+            }
         }
     }
 }

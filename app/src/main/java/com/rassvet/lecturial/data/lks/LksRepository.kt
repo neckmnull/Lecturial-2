@@ -72,6 +72,8 @@ class LksRepository(
     fun connect(cookieHeader: String) {
         // The WebView keeps its cookies in a plain database; the encrypted copy below is the only one needed.
         forgetWebSession()
+        // Readable at once (sessionCookies doesn't wait for the first refresh); written again under the lock below.
+        prefs.edit(commit = true) { putString(KEY_COOKIES, secrets.encrypt(cookieHeader)) }
         _state.update { it.copy(connected = true, error = null) }
         schedule(app)
         scope.launch {
@@ -169,7 +171,8 @@ class LksRepository(
     }
 
     /** The session's cookies for a server that checks the sign-in itself (the navigator's data); null when signed out. */
-    internal suspend fun sessionCookies(): String? = mutex.withLock { cookies() }
+    // Not behind the lock: a refresh holds it for the whole load of the cabinet, and the navigator would wait for it.
+    internal fun sessionCookies(): String? = cookies()
 
     private fun cookies(): String? = prefs.getString(KEY_COOKIES, null)?.let(secrets::decrypt)?.takeIf { it.isNotBlank() }
 
@@ -238,7 +241,10 @@ class LksRepository(
         cacheFile.parentFile?.mkdirs()
         val partial = File(cacheFile.path + ".part")
         partial.writeText(secrets.encrypt(snapshot.toJson().toString()))
-        partial.renameTo(cacheFile)
+        if (!partial.renameTo(cacheFile)) {
+            partial.copyTo(cacheFile, overwrite = true)
+            partial.delete()
+        }
     }
 
     private fun loadCache(): LksSnapshot? = runCatching {
@@ -372,7 +378,8 @@ internal fun JSONObject.toSnapshot(): LksSnapshot = LksSnapshot(
     notifications = optJSONArray("notifications").objects().map {
         LksNotification(it.optString("id"), it.optString("title"), it.optString("text"), it.optString("time"))
     },
-    news = optJSONArray("news").objects().map { LksNews(it.optString("id"), it.optString("title"), it.optString("date")) },
+    news = optJSONArray("news").objects().filter { it.optString("id").matches(Regex("[0-9]+")) }
+        .map { LksNews(it.optString("id"), it.optString("title"), it.optString("date")) },
 )
 
 private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }

@@ -112,7 +112,7 @@ class RadioContributions(
             val now = System.currentTimeMillis()
             val last = maxOf(prefs.getLong("last_upload_ms", 0), prefs.getLong("last_attempt_ms", 0))
             if (!_enabled.value || !lks.state.value.connected || cells.isEmpty || sending != null ||
-                now - last < TimeUnit.HOURS.toMillis(20)) return@withContext
+                now - last in 0 until TimeUnit.HOURS.toMillis(20)) return@withContext  // a future stamp (clock moved back) does not block
             val exported = cells.export(Random(), limit = 300)
             if (exported == "[]") return@withContext
             save()

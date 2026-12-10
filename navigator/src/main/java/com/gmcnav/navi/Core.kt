@@ -250,10 +250,13 @@ object Core {
         val drop = r.sessions.withIndex().filter { it.value in importedIds }.map { it.index }.toSet()
         r.points.removeAll { it.session in drop }
         for (d in imported) {
-            r.addSession(d.name, File(d, "marks.json").readText(), File(d, "fp_marks.jsonl").readText()) { f, x, y ->
-                val fi = b.fi(f); fi < 0 || b.snapXY(fi, x, y, 3.0) < 0
-            }
-            File(d, "cell_fp.jsonl").takeIf { it.exists() }?.let { c.addJsonl(it.readText()) }
+            // a broken session must not take the navigator down on every start: drop it
+            runCatching {
+                r.addSession(d.name, File(d, "marks.json").readText(), File(d, "fp_marks.jsonl").readText()) { f, x, y ->
+                    val fi = b.fi(f); fi < 0 || b.snapXY(fi, x, y, 3.0) < 0
+                }
+                File(d, "cell_fp.jsonl").takeIf { it.exists() }?.let { c.addJsonl(it.readText()) }
+            }.onFailure { d.deleteRecursively() }
         }
     }
 
@@ -273,6 +276,7 @@ object Core {
      */
     fun importZip(ctx: Context, input: java.io.InputStream): String {
         val files = HashMap<String, HashMap<String, ByteArray>>()
+        var total = 0L
         ZipInputStream(input).use { z ->
             while (true) {
                 val e = z.nextEntry ?: break
@@ -281,12 +285,20 @@ object Core {
                 val base = name.substringAfterLast('/')
                 if (base !in setOf("marks.json", "fp_marks.jsonl", "cell_fp.jsonl", "session.json")) continue
                 val dir = name.substringBeforeLast('/', "")
-                files.getOrPut(dir) { HashMap() }[base] = z.readBytes()
+                val bytes = z.readBounded(IMPORT_MAX_BYTES - total)
+                total += bytes.size
+                files.getOrPut(dir) { HashMap() }[base] = bytes
             }
         }
         var n = 0; val ids = ArrayList<String>()
         for ((dir, m) in files) {
             if ("marks.json" !in m || "fp_marks.jsonl" !in m) continue
+            // parse before writing: a session that does not load would break every later start
+            val ok = runCatching {
+                RadioMap().addSession("check", String(m.getValue("marks.json")), String(m.getValue("fp_marks.jsonl"))) { _, _, _ -> false }
+                m["cell_fp.jsonl"]?.let { CellMap().addJsonl(String(it)) }
+            }.isSuccess
+            if (!ok) continue
             val id = runCatching { com.gmcnav.navi.core.Json.parse(String(m.getValue("marks.json"))).let { (it as Map<*, *>)["session"] as? String } }.getOrNull()
                 ?: dir.substringAfterLast('/').ifEmpty { "import_${System.currentTimeMillis()}" }
             // "." or ".." from the archive would put the files beside the sessions, not into one.
@@ -298,5 +310,18 @@ object Core {
         if (n == 0) return "В архиве нет сессий калибровки (marks.json + fp_marks.jsonl)"
         reloadRadio(ctx)
         return "Импортировано сессий: $n (${ids.joinToString()}); отпечатков Wi-Fi в радиокарте: ${radio.points.size}"
+    }
+
+    private const val IMPORT_MAX_BYTES = 64L shl 20
+
+    /** Reads one zip entry but never more than [limit] bytes in all (a zip bomb would fill the memory). */
+    private fun java.io.InputStream.readBounded(limit: Long): ByteArray {
+        val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(16384); var n = 0L
+        while (true) {
+            val r = read(buf); if (r < 0) break
+            n += r; if (n > limit) throw java.io.IOException("Архив слишком большой")
+            out.write(buf, 0, r)
+        }
+        return out.toByteArray()
     }
 }

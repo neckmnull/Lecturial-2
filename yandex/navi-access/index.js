@@ -27,7 +27,8 @@ async function signedIn(cookie) {
     redirect: "follow",
     signal: AbortSignal.timeout(15000),
   });
-  if (!res.ok || new URL(res.url).pathname.startsWith("/login")) return false;
+  const end = new URL(res.url);
+  if (!res.ok || end.origin !== new URL(LKS).origin || end.pathname.startsWith("/login")) return false;
   const html = await res.text();
   return html.includes("wire:initial-data") && html.includes("user-notifications-menu");
 }
@@ -37,7 +38,8 @@ module.exports.handler = async (event) => {
   let cookie = "";
   try {
     const raw = event.isBase64Encoded ? Buffer.from(event.body || "", "base64").toString() : event.body || "{}";
-    cookie = String(JSON.parse(raw).lks || "");
+    const lks = JSON.parse(raw)?.lks;
+    cookie = typeof lks === "string" ? lks.trim() : "";
   } catch (e) {
     return answer(400, { error: "bad request" });
   }

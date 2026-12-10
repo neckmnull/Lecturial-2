@@ -106,12 +106,15 @@ class MapData(ctx: Context, val prefix: String = "") {
         val bytes = am.open(path).use { it.readBytes() }
         val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val hl = bb.getInt(0)
+        require(hl in 1..bytes.size - 4) { "Битый файл карты: $path" }
         val hdr = JSONArray(String(bytes, 4, hl, Charsets.UTF_8))
         var base = 4 + hl; base += (4 - base % 4) % 4
         val out = HashMap<String, Pair<ByteBuffer, Int>>()
         for (i in 0 until hdr.length()) {
             val h = hdr.getJSONObject(i)
             val off = base + h.getInt("off"); val len = h.getInt("len")
+            // check before allocating: a bad header must fail, not allocate gigabytes off-heap
+            require(h.getInt("off") >= 0 && len >= 0 && off.toLong() + len <= bytes.size) { "Битый файл карты: $path" }
             val d = ByteBuffer.allocateDirect(len).order(ByteOrder.nativeOrder())
             d.put(bytes, off, len); d.position(0)
             out[h.getString("k")] = d to h.getJSONArray("shape").getInt(0)

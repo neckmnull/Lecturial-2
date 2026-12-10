@@ -154,7 +154,7 @@ fun planEntries(
             val timed = !occurrence.isAllDay && occurrence.dueTime != null
             val start = date.atTime(occurrence.dueTime ?: LocalTime.MIDNIGHT)
             val end = when {
-                !timed -> (occurrence.endDate ?: date).plusDays(1).atStartOfDay()
+                !timed -> maxOf(occurrence.endDate ?: date, date).plusDays(1).atStartOfDay()  // an end date before the start: one day
                 occurrence.endTime != null -> (occurrence.endDate ?: date).atTime(occurrence.endTime).takeIf { it.isAfter(start) }
                     ?: start.plusMinutes(PLAN_MINUTES)
                 else -> start.plusMinutes(PLAN_MINUTES)

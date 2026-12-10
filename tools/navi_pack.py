@@ -33,6 +33,7 @@ BUCKET = "navi"
 def local_secret(name, make):
     path = os.path.join(KEYSTORE, name)
     if not os.path.exists(path):
+        os.makedirs(KEYSTORE, exist_ok=True)
         with open(path, "w", encoding="ascii") as f:
             f.write(make())
     with open(path, encoding="ascii") as f:
@@ -60,7 +61,8 @@ def encrypt(key, data):
 def selftest():
     key = secrets.token_bytes(32)
     blob = encrypt(key, b"zip")
-    assert AESGCM(key).decrypt(blob[:12], blob[12:], AAD) == b"zip"
+    if AESGCM(key).decrypt(blob[:12], blob[12:], AAD) != b"zip":  # not assert: python -O drops asserts
+        raise RuntimeError("AES-GCM self-test failed")
 
 
 def main():

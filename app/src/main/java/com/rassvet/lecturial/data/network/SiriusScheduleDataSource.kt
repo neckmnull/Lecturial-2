@@ -200,12 +200,17 @@ class SiriusScheduleDataSource(
     }
 
     private fun execute(request: Request): String {
+        val unreachable = "Не удалось связаться с сервером расписания. Проверьте интернет и повторите попытку."
         val response = runCatching { http.newCall(request).execute() }
-            .getOrElse { failure ->
-                throw IOException("Не удалось связаться с сервером расписания. Проверьте интернет и повторите попытку.", failure)
-            }
+            .getOrElse { failure -> throw IOException(unreachable, failure) }
         response.use {
-            val body = it.body.string()
+            val source = it.body.source()
+            val body = try {
+                if (source.request(8L * 1024 * 1024 + 1)) throw IOException("Сервер расписания прислал слишком большой ответ")
+                source.readString(it.body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8)
+            } catch (cut: java.net.SocketTimeoutException) {
+                throw IOException(unreachable, cut)
+            }
             if (!it.isSuccessful) {
                 throw IOException("Сервер расписания временно недоступен (HTTP ${it.code}). Повторите попытку позже.")
             }
@@ -223,6 +228,12 @@ class SiriusScheduleDataSource(
         // "main-grid" for groups, "teachers.teacher-main-grid" for teachers.
         private val componentName: String =
             fingerprint["name"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: "main-grid"
+
+        init {
+            if (!componentName.matches(Regex("[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*"))) {
+                throw IOException("Сайт расписания изменился, обновите приложение")
+            }
+        }
 
         fun call(method: String, params: JSONArray): JSONObject {
             val paramValues = json.parseToJsonElement(params.toString()) as JsonArray
@@ -264,7 +275,8 @@ class SiriusScheduleDataSource(
                 .header("Referer", baseUrl)
                 .post(payload.toString().toRequestBody(jsonType))
                 .build()
-            val response = runCatching { json.parseToJsonElement(execute(request)).jsonObject }
+            val body = execute(request)  // network failures keep their own message
+            val response = runCatching { json.parseToJsonElement(body).jsonObject }
                 .getOrElse { throw IOException("Некорректный ответ Livewire", it) }
             val memoPatch = response["serverMemo"] as? JsonObject
                 ?: throw IOException("Livewire не вернул serverMemo")
@@ -318,7 +330,8 @@ class SiriusScheduleDataSource(
     private fun parseSiteDate(value: String): LocalDate = LocalDate.parse(value, siteDateFormatter)
 
     private companion object {
-        val SharedClient: OkHttpClient by lazy { OkHttpClient() }
+        // The site sometimes thinks for 20 s over one week; OkHttp's default 10 s cut those off.
+        val SharedClient: OkHttpClient by lazy { OkHttpClient.Builder().readTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build() }
         val json = Json { ignoreUnknownKeys = true }
         val initialDataPattern = Regex("wire:initial-data=\"([^\"]+)\"")
         val tokenPattern = Regex("window\\.livewire_token\\s*=\\s*'([^']+)'")
@@ -422,7 +435,7 @@ internal object LivewireGroupParser {
  * part: "https://siriusuniversity.ru@evil.example" would open evil.example.
  */
 internal fun httpsUrlOrNull(url: String?): String? = url?.takeIf {
-    it.toHttpUrlOrNull()?.let { u -> u.isHttps && u.username.isEmpty() && u.password.isEmpty() } == true
+    it.toHttpUrlOrNull()?.let { u -> u.isHttps && '.' in u.host && u.username.isEmpty() && u.password.isEmpty() } == true
 }
 
 internal object LivewireEventParser {

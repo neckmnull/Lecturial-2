@@ -64,8 +64,10 @@ class MicrosoftAuth(
         if (json.has("error")) {
             throw MicrosoftAuthException(json.optString("error"), json.optString("error_description").lineSequence().firstOrNull().orEmpty())
         }
+        val accessToken = (json.opt("access_token") as? String)?.takeIf { it.isNotBlank() }
+            ?: throw IOException("Microsoft не выдал доступ, попробуйте войти ещё раз")
         MicrosoftTokens(
-            accessToken = json.getString("access_token"),
+            accessToken = accessToken,
             refreshToken = json.optString("refresh_token"),
             // A minute early, so a token never expires in the middle of a request.
             expiresAtMillis = now() + (json.optLong("expires_in", 3600) - 60) * 1000,

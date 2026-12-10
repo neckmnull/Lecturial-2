@@ -5,10 +5,11 @@ package com.gmcnav.navi.core
  * Objects -> LinkedHashMap<String, Any?>, arrays -> ArrayList<Any?>, numbers -> Double, plus String/Boolean/null.
  */
 object Json {
-    fun parse(s: String): Any? = Parser(s).run { val v = value(); ws(); v }
+    fun parse(s: String): Any? = Parser(s).run { val v = value(); ws(); require(i == s.length) { "bad json at $i: trailing data" }; v }
 
     private class Parser(val s: String) {
         var i = 0
+        var depth = 0
         fun ws() { while (i < s.length && s[i] <= ' ') i++ }
         fun value(): Any? {
             ws()
@@ -16,31 +17,35 @@ object Json {
                 '{' -> obj()
                 '[' -> arr()
                 '"' -> str()
-                't' -> { i += 4; true }
-                'f' -> { i += 5; false }
-                'n' -> { i += 4; null }
+                't' -> lit("true", true)
+                'f' -> lit("false", false)
+                'n' -> lit("null", null)
                 else -> if (c == '-' || c in '0'..'9') num() else error("bad json at $i: '$c'")
             }
         }
+        fun lit(word: String, v: Any?): Any? { require(s.startsWith(word, i)) { "bad json at $i" }; i += word.length; return v }
         fun obj(): Map<String, Any?> {
+            require(++depth <= 64) { "json too deep" }
             val m = LinkedHashMap<String, Any?>()
             i++; ws()
-            if (s[i] == '}') { i++; return m }
+            if (s[i] == '}') { i++; depth--; return m }
             while (true) {
-                ws(); val k = str(); ws(); i++ /* : */
+                ws(); require(s[i] == '"') { "bad json at $i" }; val k = str(); ws()
+                require(s[i++] == ':') { "bad json at ${i - 1}" }
                 m[k] = value(); ws()
                 if (s[i] == ',') { i++; continue }
-                i++; return m
+                require(s[i++] == '}') { "bad json at ${i - 1}" }; depth--; return m
             }
         }
         fun arr(): List<Any?> {
+            require(++depth <= 64) { "json too deep" }
             val a = ArrayList<Any?>()
             i++; ws()
-            if (s[i] == ']') { i++; return a }
+            if (s[i] == ']') { i++; depth--; return a }
             while (true) {
                 a.add(value()); ws()
                 if (s[i] == ',') { i++; continue }
-                i++; return a
+                require(s[i++] == ']') { "bad json at ${i - 1}" }; depth--; return a
             }
         }
         fun str(): String {

@@ -24,13 +24,16 @@ data class LessonStamp(
 
 fun ScheduleEvent.stamp() = LessonStamp(
     date = date,
-    start = startTime.trim(),
-    end = endTime.trim(),
-    discipline = discipline.trim(),
-    type = type.trim(),
-    room = classroom?.trim().orEmpty(),
-    teachers = teachers.map(String::trim).filter(String::isNotEmpty).sorted().joinToString(", "),
+    start = startTime.clean(),
+    end = endTime.clean(),
+    discipline = discipline.clean(),
+    type = type.clean(),
+    room = classroom?.clean().orEmpty(),
+    teachers = teachers.map { it.clean() }.filter(String::isNotEmpty).sorted().joinToString(", "),
 )
+
+// Saved snapshots can't hold tabs or line breaks: a lesson must compare equal after a save and load.
+private fun String.clean() = trim().replace(Regex("""\s+"""), " ")
 
 /** One change: [before] null is a new lesson, [after] null a cancelled one, both a moved or changed one. */
 data class ScheduleChange(val before: LessonStamp?, val after: LessonStamp?)

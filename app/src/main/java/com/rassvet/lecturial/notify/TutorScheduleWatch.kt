@@ -122,7 +122,7 @@ object TutorScheduleWatch {
         // waits for the usual interval like the rest instead of being fetched on every start.
         val tried = prefs.getStringSet(KEY_TRIED, emptySet()).orEmpty()
         val unseen = groups.any { it !in tried }
-        if (!unseen && System.currentTimeMillis() - prefs.getLong(KEY_LAST_CHECK, 0L) < minInterval) return
+        if (!unseen && System.currentTimeMillis() - prefs.getLong(KEY_LAST_CHECK, 0L) in 0 until minInterval) return  // future stamp: clock moved back
         prefs.edit { putStringSet(KEY_TRIED, groups.toSet()) }
         // The broadcast that woke the check gives it about a minute; groups left over are looked at next time.
         val started = android.os.SystemClock.elapsedRealtime()
@@ -165,7 +165,7 @@ object TutorScheduleWatch {
         val style = NotificationCompat.InboxStyle()
         lines.take(MAX_LINES).forEach(style::addLine)
         if (lines.size > MAX_LINES) style.setSummaryText("и ещё ${lines.size - MAX_LINES}")
-        val id = NOTIFICATION_BASE + (group.hashCode() and 0x3ff)
+        val id = NOTIFICATION_BASE + (group.hashCode() and 0xfffff)  // 10 bits made real groups share one notification
         val open = PendingIntent.getActivity(
             context,
             id,

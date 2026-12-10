@@ -11,6 +11,7 @@ sealed interface AppUpdateState {
         val apkName: String,
         /** The release marks the installed version as too old: the app can't be used until it updates. */
         val required: Boolean = false,
+        val sha256: String? = null,
     ) : AppUpdateState
     data class Downloading(
         val update: Available,
