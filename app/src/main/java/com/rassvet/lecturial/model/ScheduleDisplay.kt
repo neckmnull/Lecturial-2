@@ -130,9 +130,10 @@ fun liveLessonState(
 fun parseEventMinutes(time: String): Int? {
     val parts = time.split(':')
     if (parts.size < 2) return null
-    val hours = parts[0].toIntOrNull() ?: return null
-    val minutes = parts[1].toIntOrNull() ?: return null
-    return hours * 60 + minutes
+    val hours = parts[0].trim().toIntOrNull() ?: return null
+    val minutes = parts[1].trim().toIntOrNull() ?: return null
+    // Out of the day ("25:00", "09:90") it is no time: LocalTime.of would throw on it in alerts and calendar sync.
+    return if (hours in 0..23 && minutes in 0..59) hours * 60 + minutes else null
 }
 
 const val LessonRemindMinutes = 15

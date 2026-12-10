@@ -138,4 +138,11 @@ class ScheduleChangesTest {
         assertNull(decodeStamps(""))
         assertNull(decodeStamps("2026-11-20\nbroken line"))
     }
+
+    @Test
+    fun `a carriage return from the site doesn't break the snapshot`() {
+        val text = encodeStamps(friday, listOf(stamp(discipline = "Мате\r\nматика\tI")))
+
+        assertEquals(setOf(stamp(discipline = "Мате  матика I")), decodeStamps(text)?.second)
+    }
 }

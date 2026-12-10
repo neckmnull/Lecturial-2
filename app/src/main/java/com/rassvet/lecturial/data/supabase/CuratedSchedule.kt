@@ -4,6 +4,7 @@ import com.rassvet.lecturial.BuildConfig
 import com.rassvet.lecturial.data.network.LivewireEventParser
 import com.rassvet.lecturial.data.network.ScheduleRemoteDataSource
 import com.rassvet.lecturial.data.network.SiriusScheduleDataSource
+import com.rassvet.lecturial.data.network.httpsUrlOrNull
 import org.json.JSONObject
 import java.time.Duration
 import java.time.Instant
@@ -195,7 +196,7 @@ internal fun parseOverrides(rows: JsonArray): List<ScheduleOverride> = rows.mapN
             teachers = (o["teachers"] as? JsonArray)?.map { it.jsonPrimitive.content },
             // Kept even when empty: an empty comment clears the pair's one.
             comment = o["comment"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content?.trim(),
-            onlineUrl = o.text("online_url"),
+            onlineUrl = httpsUrlOrNull(o.text("online_url")),
         )
     }.getOrNull()  // a row this version doesn't understand is skipped, not the whole week
 }
@@ -232,25 +233,28 @@ class CuratedScheduleSource(
             val sirius = site as? SiriusScheduleDataSource
             val lease = cache?.lease
             when {
-                lease == null && wanted.all { it in fresh } ->
-                    for (week in wanted) onWeek(LivewireEventParser.parse(JSONObject(fresh.getValue(week).siteData), group, week).withOverrides(changes.await()))
+                lease == null && wanted.all { it in fresh } -> for (week in wanted) {
+                    val signed = fresh.getValue(week)
+                    // No answer from schedule_changes: the changes the week was signed with, not none.
+                    onWeek(LivewireEventParser.parse(JSONObject(signed.siteData), group, week).withOverrides(changes.await() ?: signed.overrides))
+                }
                 lease != null && sirius != null -> {
                     // This phone's turn: load the site for everybody and hand the weeks to the server as they came.
                     val loaded = mutableListOf<Pair<LocalDate, String>>()
                     sirius.fetchRawWeeks(group, firstWeekStart, count) { week, data ->
                         loaded += week to (data.opt("events") ?: JSONObject()).toString()
-                        onWeek(LivewireEventParser.parse(data, group, week).withOverrides(changes.await()))
+                        onWeek(LivewireEventParser.parse(data, group, week).withOverrides(changes.await().orEmpty()))
                     }
                     runCatching { shared?.submit(group, lease, loaded.take(SHARED_MAX_WEEKS)) }
                 }
-                else -> site.fetchWeeks(group, firstWeekStart, count) { onWeek(it.withOverrides(changes.await())) }
+                else -> site.fetchWeeks(group, firstWeekStart, count) { onWeek(it.withOverrides(changes.await().orEmpty())) }
             }
         }
 
-    // Unreachable with nothing cached yet: the site's schedule alone.
-    private suspend fun overrides(group: String, from: LocalDate, to: LocalDate): List<ScheduleOverride> =
+    // Null when unreachable with nothing cached yet: then the site's schedule alone, or a signed week's own changes.
+    private suspend fun overrides(group: String, from: LocalDate, to: LocalDate): List<ScheduleOverride>? =
         if (!supabase.enabled) emptyList()
-        else runCatching { supabase.overrides(group, from, to) }.getOrDefault(emptyList())
+        else runCatching { supabase.overrides(group, from, to) }.getOrNull()
 
     private suspend fun teachersWeek(week: ScheduleWeek): ScheduleWeek {
         if (!supabase.enabled) return week

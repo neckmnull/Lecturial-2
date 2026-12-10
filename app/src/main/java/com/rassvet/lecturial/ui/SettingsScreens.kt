@@ -303,7 +303,8 @@ internal fun AppSettingsScreen(
                     )
                 }
             }
-            item { shape -> CuratorSettingsItem(shape, onOpenPanel = onOpenCurator) }
+            // For now only these teachers' phones show it; what a curator may change is up to the server.
+            if (showsCuratorEntry(state.isTeacherMode, state.scheduleTargetName)) item { shape -> CuratorSettingsItem(shape, onOpenPanel = onOpenCurator) }
             item { shape ->
                 SettingsListItem(
                     title = "Как пользоваться",

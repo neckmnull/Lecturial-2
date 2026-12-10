@@ -96,11 +96,13 @@ class OutlookSync(private val app: LecturialApplication, private val http: OkHtt
     fun completeSignIn(redirect: Uri) {
         scope.launch {
             try {
+                // First of all: a link from anywhere else, with no sign-in of ours behind it, shows none of its text.
+                val expected = prefs.getString(KEY_STATE, null)
+                check(expected != null && redirect.getQueryParameter("state") == expected) { "Вход не совпал с запросом, попробуйте ещё раз" }
                 redirect.getQueryParameter("error")?.let { error ->
                     throw MicrosoftAuthException(error, redirect.getQueryParameter("error_description").orEmpty())
                 }
                 val code = redirect.getQueryParameter("code") ?: throw IllegalStateException("Microsoft не вернул код входа")
-                check(redirect.getQueryParameter("state") == prefs.getString(KEY_STATE, null)) { "Вход не совпал с запросом, попробуйте ещё раз" }
                 val verifier = prefs.getString(KEY_VERIFIER, null) ?: throw IllegalStateException("Вход устарел, попробуйте ещё раз")
                 vault.save(auth.exchangeCode(code, MicrosoftAuth.redirectUri(app), verifier))
                 val account = graph.account()

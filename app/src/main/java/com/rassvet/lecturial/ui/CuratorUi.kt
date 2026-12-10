@@ -87,7 +87,7 @@ internal fun CuratorSettingsItem(shape: RoundedCornerShape, onOpenPanel: () -> U
     var open by remember { mutableStateOf(false) }
     SettingsListItem(
         title = "Куратор",
-        subtitle = curator?.let { "${it.email} · панель расписания групп" } ?: "Вход для кураторов групп: правки расписания",
+        subtitle = curator?.let { "Расписание ваших групп · ${it.email}" } ?: "Для кураторов: поправить расписание своих групп",
         shape = shape,
         icon = Icons.Rounded.Edit,
         // Signed in: the schedule panel; otherwise the sign-in.
@@ -138,13 +138,13 @@ internal fun CuratorPanelScreen(modifier: Modifier = Modifier, onChanged: () -> 
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад к настройкам") }
             Column(Modifier.weight(1f)) {
-                Text("Панель куратора", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("Мои группы", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 curator?.let { Text(it.email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             TextButton(onClick = { account.signOut(); onBack() }) { Text("Выйти") }
         }
         if (selected == null) {
-            Text("Групп пока нет: их назначает владелец проекта.", style = MaterialTheme.typography.bodyLarge)
+            Text("Пока группы не назначены. Напишите администратору Lecturial.", style = MaterialTheme.typography.bodyLarge)
             TextButton(onClick = { scope.launch { runCatching { account.refreshGroups() } } }) { Text("Обновить группы") }
             return@Column
         }
@@ -172,9 +172,9 @@ internal fun CuratorPanelScreen(modifier: Modifier = Modifier, onChanged: () -> 
                     day.format(panelWeekday).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { addingOn = day }) { Text("+ пара") }
+                TextButton(onClick = { addingOn = day }) { Text("Добавить пару") }
             }
-            if (events.isEmpty()) Text("Пар нет", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (events.isEmpty()) Text("Свободный день", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             events.forEach { event ->
                 Surface(
                     onClick = { opened = event }, shape = MaterialTheme.shapes.large,
@@ -190,9 +190,9 @@ internal fun CuratorPanelScreen(modifier: Modifier = Modifier, onChanged: () -> 
                 }
             }
         }
-        Text("Изменения на этой неделе", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Что вы поменяли на этой неделе", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         if (changes.isEmpty()) {
-            Text("Нет: расписание как на сайте.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Ничего — всё как в официальном расписании.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         changes.forEach { o ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -202,7 +202,7 @@ internal fun CuratorPanelScreen(modifier: Modifier = Modifier, onChanged: () -> 
                         runCatching { account.revert(selected, o.date, o.startTime, "override:${o.id}") }
                             .onSuccess { changed() }.onFailure { error = it.message }
                     }
-                }) { Text("Убрать") }
+                }) { Text("Вернуть") }
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -280,8 +280,8 @@ private fun CuratorDialog(account: CuratorAccount, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (signedIn == null) {
                     Text(
-                        "Куратор правит расписание своих групп: отменяет, переносит и добавляет пары. Правки видят все " +
-                            "студенты группы, они важнее расписания с сайта. Учётную запись выдаёт владелец проекта.",
+                        "Здесь можно поправить расписание своих групп: перенести или отменить пару, сменить аудиторию, " +
+                            "добавить занятие. Студенты увидят обычное расписание, уже с вашими изменениями. Логин и пароль выдаёт администратор Lecturial.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     OutlinedTextField(
@@ -296,7 +296,7 @@ private fun CuratorDialog(account: CuratorAccount, onDismiss: () -> Unit) {
                 } else {
                     Text(signedIn.email, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        if (signedIn.groups.isEmpty()) "Групп пока нет: их назначает владелец проекта."
+                        if (signedIn.groups.isEmpty()) "Пока группы не назначены. Напишите администратору Lecturial."
                         else "Группы: ${signedIn.groups.sorted().joinToString(", ")}. Откройте расписание группы и нажмите на пару, чтобы её изменить.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -399,7 +399,7 @@ internal fun CuratorLessonActions(lesson: ScheduleRow.Lesson, date: LocalDate, e
     }
     val current = PairChange(lesson.startTime, lesson.endTime, lesson.discipline, lesson.location, lesson.teachers?.let(::splitTeachers), lesson.comment)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Куратор группы ${edit.group}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text("Вы куратор группы ${edit.group}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { editing = true }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Изменить") }
             OutlinedButton(onClick = { confirmCancel = true }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Отменить") }
@@ -407,7 +407,7 @@ internal fun CuratorLessonActions(lesson: ScheduleRow.Lesson, date: LocalDate, e
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { adding = true }, enabled = !busy) { Text("Добавить пару в этот день") }
             TextButton(onClick = { run { edit.account.revert(edit.group, date, lesson.startTime, lesson.eventId) } }, enabled = !busy) {
-                Text("Как на сайте")
+                Text("Вернуть как было")
             }
         }
         if (busy) CircularProgressIndicator()
@@ -423,10 +423,10 @@ internal fun CuratorLessonActions(lesson: ScheduleRow.Lesson, date: LocalDate, e
     }
     if (confirmCancel) AlertDialog(
         onDismissRequest = { confirmCancel = false },
-        title = { Text("Отменить пару?") },
-        text = { Text("«${lesson.discipline}» ${lesson.startTime} пропадёт из расписания группы ${edit.group} у всех. Вернуть можно кнопкой «Как на сайте».") },
+        title = { Text("Отменить эту пару?") },
+        text = { Text("«${lesson.discipline}» ${lesson.startTime} пропадёт из расписания группы ${edit.group} у всех. Вернуть можно кнопкой «Вернуть как было».") },
         confirmButton = { TextButton(onClick = { confirmCancel = false; run { edit.account.cancel(edit.group, date, lesson.startTime) } }) { Text("Отменить пару") } },
-        dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text("Не надо") } },
+        dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text("Оставить") } },
     )
 }
 
@@ -448,9 +448,9 @@ private fun PairDialog(title: String, initial: PairChange, onDismiss: () -> Unit
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(start, { start = it }, label = { Text("Начало") }, isError = !startOk, singleLine = true, modifier = Modifier.weight(1f),
+                    OutlinedTextField(start, { start = it }, label = { Text("Начало") }, placeholder = { Text("9:00") }, isError = !startOk, singleLine = true, modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(end, { end = it }, label = { Text("Конец") }, isError = !endOk, singleLine = true, modifier = Modifier.weight(1f),
+                    OutlinedTextField(end, { end = it }, label = { Text("Конец") }, placeholder = { Text("10:20") }, isError = !endOk, singleLine = true, modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 }
                 OutlinedTextField(discipline, { discipline = it }, label = { Text("Предмет") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -472,9 +472,9 @@ private fun PairDialog(title: String, initial: PairChange, onDismiss: () -> Unit
     )
 }
 
-/** «9:05» or «09:05» as «09:05»; null for anything else. */
+/** «9:05», «09.05», «905» or «0905» as «09:05» (the number keyboard has no colon); null for anything else. */
 internal fun normalizeTime(text: String): String? {
-    val match = Regex("""^\s*(\d{1,2})[:.](\d{2})\s*$""").find(text) ?: return null
+    val match = Regex("""^\s*(\d{1,2})[:.]?(\d{2})\s*$""").find(text) ?: return null
     val (h, m) = match.destructured.let { (a, b) -> a.toInt() to b.toInt() }
     return if (h in 0..23 && m in 0..59) "%02d:%02d".format(h, m) else null
 }
@@ -491,3 +491,11 @@ internal fun changedFields(before: PairChange, after: PairChange) = PairChange(
     // An emptied comment is sent as "", which clears the site's one (null would keep it).
     comment = when (after.comment) { before.comment -> null; null -> ""; else -> after.comment },
 )
+
+/** Who sees the curator entry for now: these teachers in teacher mode (the server still decides what they may change). */
+private val CuratorTeachers = listOf("Семенов Михаил Евгеньевич", "Шабунина Ольга Владимировна")
+
+internal fun showsCuratorEntry(teacherMode: Boolean, name: String?): Boolean {
+    fun norm(text: String) = text.lowercase().replace('ё', 'е').split(Regex("""\s+""")).filter(String::isNotEmpty).joinToString(" ")
+    return teacherMode && name != null && CuratorTeachers.any { norm(it) == norm(name) }
+}

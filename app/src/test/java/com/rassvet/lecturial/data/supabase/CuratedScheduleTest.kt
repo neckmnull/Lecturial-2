@@ -126,4 +126,15 @@ class CuratedScheduleTest {
         assertEquals(listOf("Петров П. П."), rows[0].teachers)
         assertEquals(null, rows[0].comment)
     }
+
+    @Test
+    fun `a change's link opens only over https and without a user part that hides the real host`() {
+        fun url(link: String) = parseOverrides(
+            """[{"id":"1","group_name":"g","date":"2026-12-14","start_time":"09:00","action":"change","online_url":"$link"}]""",
+        ).single().onlineUrl
+
+        assertEquals("https://conf.siriusuniversity.ru/1", url("https://conf.siriusuniversity.ru/1"))
+        assertEquals(null, url("https://conf.siriusuniversity.ru@evil.example/1"))
+        assertEquals(null, url("http://conf.siriusuniversity.ru/1"))
+    }
 }

@@ -44,6 +44,11 @@ class CuratorAccountTest {
         assertEquals("eq.ИОП-ИТ-26/1", site["group_name"])
         assertEquals("eq.2026-12-14", site["date"])
         assertEquals("(start_time.eq.\"10:40\",new_start_time.eq.\"10:40\")", site["or"])
+        // A time that tries to close the quotes stays one value.
+        assertEquals(
+            "(start_time.eq.\"1\\\",id.not.is.null\",new_start_time.eq.\"1\\\",id.not.is.null\")",
+            revertFilter("g", day, "1\",id.not.is.null", "evt-1").toMap()["or"],
+        )
     }
 
     @Test
@@ -52,6 +57,12 @@ class CuratorAccountTest {
         assertEquals("09:05", normalizeTime(" 09.05 "))
         assertNull(normalizeTime("25:00"))
         assertNull(normalizeTime("9-05"))
+        assertEquals("17:00", normalizeTime("1700"))
+        assertEquals("09:30", normalizeTime("930"))
+        assertNull(normalizeTime("2460"))
+        assertEquals(true, com.rassvet.lecturial.ui.showsCuratorEntry(true, "Семёнов  Михаил Евгеньевич"))
+        assertEquals(false, com.rassvet.lecturial.ui.showsCuratorEntry(false, "Семенов Михаил Евгеньевич"))
+        assertEquals(false, com.rassvet.lecturial.ui.showsCuratorEntry(true, "Иванов Иван Иванович"))
         assertFalse(overrideBody("g", day, "09:00", "cancel", PairChange()).containsKey("new_start_time"))
     }
 }
