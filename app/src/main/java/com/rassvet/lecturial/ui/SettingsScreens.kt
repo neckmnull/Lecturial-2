@@ -122,6 +122,7 @@ internal fun AppSettingsScreen(
     onOpenTesting: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenGuide: () -> Unit = {},
+    onOpenCurator: () -> Unit = {},
     onOpenOutlook: () -> Unit,
     onOpenGoogleCalendar: () -> Unit,
     onDeadlineReminderDaysChanged: (Set<Int>) -> Unit,
@@ -280,6 +281,7 @@ internal fun AppSettingsScreen(
                     )
                 }
             }
+            item { shape -> CuratorSettingsItem(shape, onOpenPanel = onOpenCurator) }
             item { shape ->
                 SettingsListItem(
                     title = "Как пользоваться",

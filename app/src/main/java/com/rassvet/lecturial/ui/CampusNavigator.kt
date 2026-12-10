@@ -169,7 +169,7 @@ internal fun rememberCampusNavigator(enabled: Boolean): CampusNavigatorHolder? {
     holder.colors = colors
     LaunchedEffect(colors) { holder.recolor() }
     DisposableEffect(holder) {
-        // Turning the phone rebuilds Lecturial: the building's models stay in memory for the new screen.
+        // A theme or language change rebuilds Lecturial (turning the phone doesn't): the models stay in memory for it.
         onDispose { holder.release(forGood = !activity.isChangingConfigurations) }
     }
     return holder

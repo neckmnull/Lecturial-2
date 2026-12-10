@@ -146,6 +146,14 @@ class SiriusScheduleDataSource(
         firstWeekStart: LocalDate,
         count: Int,
         onWeek: suspend (ScheduleWeek) -> Unit,
+    ) = fetchRawWeeks(group, firstWeekStart, count) { week, data -> onWeek(LivewireEventParser.parse(data, group, week)) }
+
+    /** The weeks as the site sends them (the Livewire data with its "events"), for sharing them unparsed. */
+    suspend fun fetchRawWeeks(
+        group: String,
+        firstWeekStart: LocalDate,
+        count: Int,
+        onWeek: suspend (LocalDate, JSONObject) -> Unit,
     ) = sessionMutex.withLock {
         withContext(Dispatchers.IO) {
             val normalizedTarget = firstWeekStart.with(DayOfWeek.MONDAY)
@@ -186,7 +194,7 @@ class SiriusScheduleDataSource(
                     data = state.call("addWeek", JSONArray())
                     week = week.plusWeeks(1)
                 }
-                onWeek(LivewireEventParser.parse(data, group, week))
+                onWeek(week, data)
             }
         }
     }

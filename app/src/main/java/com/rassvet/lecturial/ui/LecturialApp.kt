@@ -78,7 +78,7 @@ data class OpenLessonRequest(val key: Long, val date: LocalDate, val eventId: St
     val rowKey: String get() = "lesson-$date-$eventId"
 }
 
-internal enum class SettingsDestination { LanguageTeacher, Appearance, Widget, Names, Extracurricular, Outlook, GoogleCalendar, Testing, About, Privacy, Guide }
+internal enum class SettingsDestination { LanguageTeacher, Appearance, Widget, Names, Extracurricular, Outlook, GoogleCalendar, Testing, About, Privacy, Guide, Curator }
 internal enum class MainSection { Schedule, Study, Plans, Statistics, Navigator, Settings }
 internal enum class AppearanceSection { Settings, BuiltInEditor, CustomEditor }
 
