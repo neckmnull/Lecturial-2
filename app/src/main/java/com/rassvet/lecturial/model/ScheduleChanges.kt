@@ -113,7 +113,7 @@ fun encodeStamps(until: LocalDate, stamps: Collection<LessonStamp>): String = bu
     stamps.forEach { stamp ->
         appendLine(
             listOf(stamp.date.toString(), stamp.start, stamp.end, stamp.discipline, stamp.type, stamp.room, stamp.teachers)
-                .joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') },
+                .joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ') },
         )
     }
 }

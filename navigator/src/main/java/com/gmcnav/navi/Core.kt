@@ -291,7 +291,9 @@ object Core {
             if ("marks.json" !in m || "fp_marks.jsonl" !in m) continue
             val id = runCatching { com.gmcnav.navi.core.Json.parse(String(m.getValue("marks.json"))).let { (it as Map<*, *>)["session"] as? String } }.getOrNull()
                 ?: dir.substringAfterLast('/').ifEmpty { "import_${System.currentTimeMillis()}" }
-            val out = File(importedDir(ctx), id.replace(Regex("[^A-Za-z0-9_.-]"), "_")).also { it.mkdirs() }
+            // "." or ".." from the archive would put the files beside the sessions, not into one.
+            val safe = id.replace(Regex("[^A-Za-z0-9_.-]"), "_").takeUnless { it.trim('.').isEmpty() } ?: "import_${System.currentTimeMillis()}"
+            val out = File(importedDir(ctx), safe).also { it.mkdirs() }
             for ((k, v) in m) File(out, k).writeBytes(v)
             n++; ids.add(id)
         }

@@ -136,7 +136,8 @@ class CuratorAccount(
         val text = call(request) { code, answer ->
             when {
                 grant == "password" && code == 400 -> CuratorException("Неверная почта или пароль")
-                grant == "refresh_token" -> { signOut(); CuratorException("Сессия куратора закончилась, войдите снова") }
+                // Only a refused token ends the session; a busy or broken server (429, 5xx) doesn't sign the curator out.
+                grant == "refresh_token" && code in 400..403 -> { signOut(); CuratorException("Сессия куратора закончилась, войдите снова") }
                 else -> CuratorException("Вход не удался ($code)${message(answer)?.let { ": $it" }.orEmpty()}")
             }
         }
@@ -220,5 +221,8 @@ internal fun revertFilter(group: String, date: LocalDate, startTime: String, eve
     else listOf(
         "group_name" to "eq.$group",
         "date" to "eq.$date",
-        "or" to "(start_time.eq.\"$startTime\",new_start_time.eq.\"$startTime\")",
+        "or" to "(start_time.eq.${quoted(startTime)},new_start_time.eq.${quoted(startTime)})",
     )
+
+/** A PostgREST value in double quotes, its quotes and backslashes escaped, so it can't close the filter. */
+private fun quoted(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""

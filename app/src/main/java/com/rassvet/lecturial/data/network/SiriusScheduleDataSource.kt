@@ -417,8 +417,13 @@ internal object LivewireGroupParser {
         runCatching { String(Character.toChars(codePoint)) }.getOrDefault("")
 }
 
-/** A lesson link comes from the site and opens another app on a tap, so only https gets through. */
-internal fun httpsUrlOrNull(url: String?): String? = url?.takeIf { it.toHttpUrlOrNull()?.isHttps == true }
+/**
+ * A lesson link comes from the site and opens another app on a tap, so only https gets through, and without a user
+ * part: "https://siriusuniversity.ru@evil.example" would open evil.example.
+ */
+internal fun httpsUrlOrNull(url: String?): String? = url?.takeIf {
+    it.toHttpUrlOrNull()?.let { u -> u.isHttps && u.username.isEmpty() && u.password.isEmpty() } == true
+}
 
 internal object LivewireEventParser {
     private val dateFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")

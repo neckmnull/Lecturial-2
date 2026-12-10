@@ -8,6 +8,13 @@ import java.time.LocalTime
 
 class ScheduleDisplayTest {
     @Test
+    fun eventTimeOutsideTheDayIsNoTime() {
+        assertEquals(9 * 60 + 5, parseEventMinutes("09:05"))
+        assertEquals(23 * 60 + 59, parseEventMinutes(" 23:59"))
+        listOf("24:00", "25:00", "09:90", "-1:30", "9", "ab:cd").forEach { assertNull(it, parseEventMinutes(it)) }
+    }
+
+    @Test
     fun appThemeUsesSiriusAsDefaultAndFallsBackForUnknownValues() {
         assertEquals(AppTheme.Sirius, AppTheme.default)
         assertEquals(AppTheme.Ocean, AppTheme.fromStorageId("ocean"))

@@ -141,9 +141,9 @@ drop policy if exists "read snapshots" on public.schedule_snapshots;
 -- it isn't night in Moscow (01–06) and this phone isn't the one whose changed version waits for confirmation.
 drop function if exists public.want_schedule(text, date, date);
 create or replace function public.want_schedule(p_group text, p_from date, p_to date, p_install text)
-returns jsonb language plpgsql security definer set search_path = public as $$
+returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
-    g tracked_groups;
+    g public.tracked_groups;
     lease uuid;
     hour int := extract(hour from now() at time zone 'Europe/Moscow');
 begin
@@ -152,22 +152,22 @@ begin
     end if;
     if p_to < p_from or p_to - p_from > 70 then raise exception 'bad range'; end if;
     if p_install is null or length(p_install) not between 8 and 64 then raise exception 'bad install'; end if;
-    insert into tracked_groups (group_name) values (p_group)
+    insert into public.tracked_groups (group_name) values (p_group)
         on conflict (group_name) do update set wanted_at = now()
         returning * into g;
     if hour not between 1 and 5
         and (g.refreshed_at is null or g.refreshed_at < now() - interval '30 minutes')
         and (g.lease_until is null or g.lease_until < now())
-        and not exists (select 1 from schedule_snapshots s where s.group_name = p_group and s.pending_install = p_install)
+        and not exists (select 1 from public.schedule_snapshots s where s.group_name = p_group and s.pending_install = p_install)
     then
         lease := gen_random_uuid();
-        update tracked_groups set lease_token = lease, lease_until = now() + interval '90 seconds', lease_install = p_install
+        update public.tracked_groups set lease_token = lease, lease_until = now() + interval '90 seconds', lease_install = p_install
             where group_name = p_group;
     end if;
     return jsonb_build_object(
         'lease', lease,
         'snapshots', coalesce((select jsonb_agg(jsonb_build_object('payload', s.payload, 'signature', s.signature))
-            from schedule_snapshots s
+            from public.schedule_snapshots s
             where s.group_name = p_group and s.payload is not null and s.week_start between p_from - 6 and p_to), '[]'::jsonb));
 end $$;
 revoke all on function public.want_schedule(text, date, date, text) from public;
@@ -203,7 +203,8 @@ begin
     return query select g.group_name, g.refreshed_at from public.tracked_groups g
         where g.wanted_at >= now() - make_interval(days => least(p_wanted_days, 60))
           and (g.refreshed_at is null or g.refreshed_at < now() - make_interval(mins => greatest(p_stale_minutes, 5)))
-        order by g.refreshed_at asc nulls first limit least(p_limit, 20);
+        -- Groups already loaded come first: names anyone can ask for (never loaded yet) can't push them out.
+        order by g.refreshed_at is null, g.refreshed_at limit least(greatest(p_limit, 0), 20);
 end $$;
 
 create or replace function public.refresher_overrides(p_token text, p_group text, p_from date, p_to date)

@@ -125,13 +125,14 @@ class LksClient(
             header.split(';').map { it.trim() }.filter { '=' in it }.forEach { pair ->
                 val name = pair.substringBefore('=').trim()
                 val value = pair.substringAfter('=').trim()
-                cookies[name] = Cookie.Builder().name(name).value(value).domain(url.host).path("/").secure().build()
+                cookies[name] = Cookie.Builder().name(name).value(value).hostOnlyDomain(url.host).path("/").secure().build()
             }
         }
 
+        // Only the cabinet's own cookies: header() hands them back to the WebView as the cabinet's, whatever set them.
         @Synchronized
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-            cookies.forEach { this.cookies[it.name] = it }
+            if (url.isHttps && url.host == BASE.toHttpUrl().host) cookies.forEach { this.cookies[it.name] = it }
         }
 
         @Synchronized

@@ -81,6 +81,8 @@ class LivewireEventParserTest {
             "file:///data/data/x",
             "conf.siriusuniversity.ru/1",
             "https://",
+            "https://conf.siriusuniversity.ru@evil.example/1",
+            "https://user:pass@conf.siriusuniversity.ru/1",
         ).forEach { assertNull(it, onlineUrlOf(it)) }
     }
 

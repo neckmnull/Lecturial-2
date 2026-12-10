@@ -21,24 +21,48 @@ type Row = { week_start: string; events_hash: string | null; pending_hash: strin
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("POST only", { status: 405 });
-  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) return new Response("too large", { status: 413 });
+  const text = await readBounded(req, MAX_BODY);
+  if (text === null) return new Response("too large", { status: 413 });
   try {
-    const body = await req.json();
+    const body = JSON.parse(text);
     const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim();
     return Response.json(await submit(body, ip));
   } catch (e) {
-    const status = e instanceof Refused ? 403 : e instanceof Invalid ? 400 : 500;
+    const status = e instanceof Refused ? 403 : e instanceof Invalid || e instanceof SyntaxError ? 400 : 500;
     if (status === 500) console.error(e);
-    return Response.json({ error: String(e?.message ?? e) }, { status });
+    // A database error stays in the log: its text names tables and columns.
+    return Response.json({ error: status === 500 ? "internal error" : String(e?.message ?? e) }, { status });
   }
 });
+
+/** The body as text, or null past [max] bytes: Content-Length can be missing (chunked) or wrong. */
+async function readBounded(req: Request, max: number): Promise<string | null> {
+  if (Number(req.headers.get("content-length") ?? 0) > max) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of req.body ?? []) {
+    size += chunk.length;
+    if (size > max) return null;
+    chunks.push(chunk);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) { all.set(c, at); at += c.length; }
+  return new TextDecoder().decode(all);
+}
 
 class Refused extends Error {}
 class Invalid extends Error {}
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** What a pair becomes, as schedule_changes gives it: never who changed it or when (the soft policy). */
+const OVERRIDE_COLUMNS = "id,group_name,date,start_time,action,new_start_time,end_time,discipline,type,classroom,teachers,comment,online_url";
+
 export async function submit(body: { group?: string; lease?: string; install?: string; weeks?: Week[] }, ip: string) {
   const { group, lease, install, weeks } = body;
   if (typeof group !== "string" || typeof lease !== "string" || typeof install !== "string") throw new Invalid("fields");
+  if (!UUID.test(lease)) throw new Invalid("lease");
   if (!Array.isArray(weeks) || weeks.length === 0 || weeks.length > MAX_WEEKS) throw new Invalid("weeks");
   const today = new Date().toISOString().slice(0, 10);
   for (const w of weeks) {
@@ -48,9 +72,14 @@ export async function submit(body: { group?: string; lease?: string; install?: s
     if (w.events === null || typeof w.events !== "object") throw new Invalid("events");
   }
 
-  const [g] = await rest(`tracked_groups?select=lease_token,lease_until,lease_install&group_name=eq.${enc(group)}`);
-  if (!g || g.lease_token !== lease || g.lease_install !== install || Date.parse(g.lease_until) + LEASE_GRACE_MS < Date.now())
-    throw new Refused("no lease");
+  // The lease is used up here, in one conditional update: a second request with it finds no row. lease_until stays,
+  // so want_schedule hands out no other lease while this one is at work.
+  const [g] = await rest(
+    `tracked_groups?select=refreshed_at&group_name=eq.${enc(group)}&lease_token=eq.${lease}&lease_install=eq.${enc(install)}` +
+      `&lease_until=gte.${enc(new Date(Date.now() - LEASE_GRACE_MS).toISOString())}`,
+    "PATCH", { lease_token: null }, "return=representation",
+  );
+  if (!g) throw new Refused("no lease");
 
   const sorted = [...weeks].sort((a, b) => a.weekStart.localeCompare(b.weekStart));
   const from = sorted[0].weekStart, to = addDays(sorted[sorted.length - 1].weekStart, 6);
@@ -58,7 +87,7 @@ export async function submit(body: { group?: string; lease?: string; install?: s
     `schedule_snapshots?select=week_start,events_hash,pending_hash,pending_install,pending_ip` +
       `&group_name=eq.${enc(group)}&week_start=gte.${from}&week_start=lte.${sorted[sorted.length - 1].weekStart}`,
   );
-  const overrides = await rest(`schedule_overrides?group_name=eq.${enc(group)}&date=gte.${from}&date=lte.${to}&order=updated_at.asc`);
+  const overrides = await rest(`schedule_overrides?select=${OVERRIDE_COLUMNS}&group_name=eq.${enc(group)}&date=gte.${from}&date=lte.${to}&order=updated_at.asc`);
   const signer = await crypto.subtle.importKey(
     "jwk", JSON.parse(Deno.env.get("SIGNING_KEY")!), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"],
   );
@@ -68,7 +97,8 @@ export async function submit(body: { group?: string; lease?: string; install?: s
   for (const w of sorted) {
     const hash = await sha256(JSON.stringify(canonical(w.events)));
     const row = existing.find((r) => r.week_start === w.weekStart);
-    const confirmed = row?.pending_hash === hash && row.pending_install !== install && (!ip || row.pending_ip !== ip);
+    // Without an IP on both sides there's no second phone to tell apart: the version keeps waiting.
+    const confirmed = !!ip && !!row?.pending_ip && row.pending_hash === hash && row.pending_install !== install && row.pending_ip !== ip;
     if (row?.events_hash === hash || confirmed) {
       const payload = JSON.stringify({
         v: 1, group, weekStart: w.weekStart, fetchedAt: now, data: { events: w.events },
@@ -89,9 +119,13 @@ export async function submit(body: { group?: string; lease?: string; install?: s
     }
   }
   // A week waiting for confirmation makes the group stale again in about 5 minutes, for another phone to come.
-  const refreshed = pending > 0 ? new Date(Date.now() - 25 * 60_000).toISOString() : now;
-  await rest(`tracked_groups?group_name=eq.${enc(group)}`, "PATCH", {
-    refreshed_at: refreshed, lease_token: null, lease_until: null, lease_install: null,
+  // A group never published stays unrefreshed until something is: the refresher still checks the site knows it,
+  // so one phone can't keep a made-up group in the queue.
+  const refreshed = published === 0 && !g.refreshed_at ? null
+    : pending > 0 ? new Date(Date.now() - 25 * 60_000).toISOString() : now;
+  // Unless want_schedule gave the group a new lease meanwhile (this one ran out): that one is left alone.
+  await rest(`tracked_groups?group_name=eq.${enc(group)}&lease_token=is.null`, "PATCH", {
+    refreshed_at: refreshed, lease_until: null, lease_install: null,
   });
   return { published, pending };
 }
