@@ -31,6 +31,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.rassvet.lecturial.R
 import com.rassvet.lecturial.BuildConfig
 import com.rassvet.lecturial.data.local.UserPreferences
+import com.rassvet.lecturial.data.ble.BleExchange
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.rassvet.lecturial.notify.LessonAlerts
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
@@ -222,20 +225,39 @@ internal fun AppSettingsScreen(
                 ?.takeIf { it > state.now.atZone(UniversityZone).toInstant().toEpochMilli() },
             onPause = onLessonAlertsPause,
         )
-        if (CampusNavigator.isAvailable) {
-            val preferences = (LocalContext.current.applicationContext as LecturialApplication).preferences
-            val navigatorBeta by preferences.navigatorBeta.collectAsState(initial = false)
-            val scope = rememberCoroutineScope()
-            SettingsGroup(title = "Бета-функции") {
-                item { shape ->
-                    ChoiceRow(
-                        title = "Навигатор по зданию",
-                        subtitle = "Вкладка с картой главного здания НТУ и «Как пройти» у пар. Пока в бете: возможны ошибки маршрута и позиции",
-                        checked = navigatorBeta,
-                        shape = shape,
-                        onChanged = { on -> scope.launch { preferences.setNavigatorBeta(on) } },
-                    )
-                }
+        val context = LocalContext.current
+        val preferences = (context.applicationContext as LecturialApplication).preferences
+        val scope = rememberCoroutineScope()
+        val navigatorBeta by preferences.navigatorBeta.collectAsState(initial = false)
+        val bleShare by preferences.bleShare.collectAsState(initial = false)
+        // On only once Android allowed it; refused, the switch stays off.
+        val blePermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+            if (granted.values.all { it }) scope.launch { preferences.setBleShare(true) }
+        }
+        SettingsGroup(title = "Бета-функции") {
+            if (CampusNavigator.isAvailable) item { shape ->
+                ChoiceRow(
+                    title = "Навигатор по зданию",
+                    subtitle = "Вкладка с картой главного здания НТУ и «Как пройти» у пар. Пока в бете: возможны ошибки маршрута и позиции",
+                    checked = navigatorBeta,
+                    shape = shape,
+                    onChanged = { on -> scope.launch { preferences.setNavigatorBeta(on) } },
+                )
+            }
+            item { shape ->
+                ChoiceRow(
+                    title = "Расписание по Bluetooth",
+                    subtitle = "Без интернета берёт свежее расписание группы и правки кураторов у телефонов рядом, пока приложение открыто",
+                    checked = bleShare,
+                    shape = shape,
+                    onChanged = { on ->
+                        when {
+                            !on -> scope.launch { preferences.setBleShare(false) }
+                            BleExchange.granted(context) -> scope.launch { preferences.setBleShare(true) }
+                            else -> blePermissions.launch(BleExchange.permissions)
+                        }
+                    },
+                )
             }
         }
         SettingsGroup(title = "Приложение") {

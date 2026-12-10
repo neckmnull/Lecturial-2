@@ -96,6 +96,9 @@ private fun ScheduleEvent.changedBy(o: ScheduleOverride) = copy(
     onlineUrl = o.onlineUrl ?: onlineUrl,
 )
 
+/** The week as the app shows it: the site's data of it with the curators' changes it was signed with. */
+fun SignedWeek.toScheduleWeek(): ScheduleWeek = LivewireEventParser.parse(JSONObject(siteData), group, weekStart).withOverrides(overrides)
+
 /** A shared week is used up to this old (the server refreshes groups twice an hour, but not at night). */
 private val SHARED_MAX_AGE: Duration = Duration.ofHours(6)
 
@@ -223,6 +226,7 @@ class CuratedScheduleSource(
             val last = firstWeekStart.plusWeeks(count.toLong()).minusDays(1)
             val changes = async { overrides(group, firstWeekStart, last) }
             val cache = shared?.takeIf { it.enabled }?.let { runCatching { it.want(group, firstWeekStart, last) }.getOrNull() }
+            cache?.weeks?.forEach { runCatching { shared.keep(it) } } // for phones nearby without internet (BleExchange)
             val wanted = (0 until count).map { firstWeekStart.plusWeeks(it.toLong()) }
             val fresh = cache?.weeks.orEmpty().filter { it.fetchedAt.isAfter(Instant.now().minus(SHARED_MAX_AGE)) }.associateBy { it.weekStart }
             val sirius = site as? SiriusScheduleDataSource
