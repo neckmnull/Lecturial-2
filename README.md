@@ -6,7 +6,7 @@
 **Неофициальное приложение с расписанием Университета «Сириус» для Android.**<br />
 Работает без интернета, показывает оценки из личного кабинета и само раскладывает домашку по свободному времени.
 
-<a href="https://github.com/neckmnull/Lecturial-2/releases/download/v1.15.1/Lecturial-2-v1.15.1.apk"><img src="https://img.shields.io/badge/Скачать_APK-v1.15.1-345EBC?style=for-the-badge&amp;logo=android&amp;logoColor=11141A&amp;labelColor=EEF1F7" alt="Скачать Lecturial 2 v1.15.1" /></a>
+<a href="https://github.com/neckmnull/Lecturial-2/releases/download/v1.15.2/Lecturial-2-v1.15.2.apk"><img src="https://img.shields.io/badge/Скачать_APK-v1.15.2-345EBC?style=for-the-badge&amp;logo=android&amp;logoColor=11141A&amp;labelColor=EEF1F7" alt="Скачать Lecturial 2 v1.15.2" /></a>
 <a href="https://t.me/lecturial_2"><img src="https://img.shields.io/badge/Telegram--канал-11141A?style=for-the-badge&amp;logo=telegram&amp;logoColor=8AABFF" alt="Telegram-канал @lecturial_2" /></a>
 
 <sub><a href="./README.en.md">English version</a></sub>
@@ -45,7 +45,7 @@
 
 ## Установка
 
-1. Скачай [`Lecturial-2-v1.15.1.apk`](https://github.com/neckmnull/Lecturial-2/releases/download/v1.15.1/Lecturial-2-v1.15.1.apk). Если приложение уже стоит, обнови его прямо в нём: **Настройки → О приложении → Обновления**.
+1. Скачай [`Lecturial-2-v1.15.2.apk`](https://github.com/neckmnull/Lecturial-2/releases/download/v1.15.2/Lecturial-2-v1.15.2.apk). Если приложение уже стоит, обнови его прямо в нём: **Настройки → О приложении → Обновления**.
 2. Если Android спросит, разреши установку из браузера или файлового менеджера.
 3. Открой APK и установи. При первом запуске приложение поможет выбрать группу и всё настроить.
 
@@ -53,7 +53,7 @@
 <summary>Как проверить, что APK настоящий</summary>
 
 ```text
-SHA-256  7adda5f4c65ac0acd21e7f958a6ef99520b5f03670516d9b86fa645f23707a1c
+SHA-256  34823b28673e6870908cd905767f9102860c893009e616bb55db6f73596898b5
 Пакет    com.rassvet.lecturial2
 ```
 
