@@ -10,6 +10,7 @@ import com.rassvet.lecturial.data.devicecalendar.DeviceCalendarSync
 import com.rassvet.lecturial.data.lks.LksRepository
 import com.rassvet.lecturial.data.outlook.OutlookSync
 import com.rassvet.lecturial.data.network.SiriusScheduleDataSource
+import com.rassvet.lecturial.data.ble.BleExchange
 import com.rassvet.lecturial.data.supabase.CuratedScheduleSource
 import com.rassvet.lecturial.data.supabase.CuratorAccount
 import com.rassvet.lecturial.data.supabase.SharedSchedule
@@ -34,6 +35,7 @@ class LecturialApplication : Application() {
     val supabase by lazy { SupabaseSchedule(cache = File(filesDir, "curated")) }
     val curator by lazy { CuratorAccount(this) }
     val sharedSchedule by lazy { SharedSchedule(this) }
+    val bleExchange by lazy { BleExchange(this, sharedSchedule, repository) }
     val studyPlanRepository by lazy {
         StudyPlanRepository(database) {
             TodayScheduleWidget.updateAll(this)

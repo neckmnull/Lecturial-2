@@ -135,6 +135,15 @@ class ScheduleRepository(
         missing?.let { throw it }
     }
 
+    /** A week that came another way (from a phone nearby): cached unless the cache has one at least as fresh. */
+    suspend fun offerWeek(week: ScheduleWeek, fetchedAtMillis: Long): Boolean = refreshMutex.withLock {
+        val cached = database.scheduleDao().weekCache(week.group, week.weekStart.toString())
+        if (cached != null && cached.updatedAtMillis >= fetchedAtMillis) return false
+        database.cacheWeek(week.group, week, fetchedAtMillis)
+        onCacheUpdated()
+        true
+    }
+
     /** The cache keeps everything (rooms and statistics need it); a group can leave out what isn't a pair. */
     private suspend fun CachedSchedule.forShowing(): CachedSchedule =
         if (ScheduleTarget.isGroup(week.group)) copy(week = week.following(extracurricularChoice())) else this

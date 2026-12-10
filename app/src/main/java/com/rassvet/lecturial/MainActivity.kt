@@ -88,6 +88,13 @@ class MainActivity : ComponentActivity() {
                 viewModel.refreshOnEntry()
                 onStopOrDispose { }
             }
+            // The schedule from phones nearby (beta): only while the app is open.
+            val bleShare by app.preferences.bleShare.collectAsStateWithLifecycle(initialValue = false)
+            LifecycleStartEffect(bleShare, state.selectedGroup) {
+                val group = state.selectedGroup
+                if (bleShare && group != null) app.bleExchange.start(lifecycleScope, group) { viewModel.refreshOnEntry() }
+                onStopOrDispose { app.bleExchange.stop() }
+            }
             LecturialTheme(
                 appTheme = state.appTheme,
                 customTheme = state.customThemes.firstOrNull { it.id == state.selectedCustomThemeId },

@@ -18,6 +18,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+import java.net.URLEncoder
 import java.security.KeyFactory
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
@@ -61,6 +63,33 @@ class SharedSchedule(
     /** A random id of this installation: the server lets a second, different phone confirm a changed week. */
     private val install: String = context.getSharedPreferences("shared_schedule", Context.MODE_PRIVATE).let { prefs ->
         prefs.getString("install", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("install", it).apply() }
+    }
+
+    /** Signed weeks as they came, to pass on over Bluetooth (one file per group and week, gone after two weeks). */
+    private val kept = File(context.filesDir, "signed-weeks")
+
+    private fun keptFile(group: String, weekStart: LocalDate) = File(kept, URLEncoder.encode(group, "UTF-8") + "_$weekStart.json")
+
+    /** The kept week of [group], checked again (a file can be changed on a rooted phone), or null. */
+    suspend fun kept(group: String, weekStart: LocalDate): SignedWeek? = withContext(Dispatchers.IO) {
+        runCatching {
+            val o = Json.parseToJsonElement(keptFile(group, weekStart).readText()).jsonObject
+            openSignedWeek(o.getValue("payload").jsonPrimitive.content, o.getValue("signature").jsonPrimitive.content, publicKey)
+                ?.takeIf { it.group == group && it.weekStart == weekStart }
+        }.getOrNull()
+    }
+
+    /** Keeps [week] unless a week loaded later is kept already. */
+    suspend fun keep(week: SignedWeek) {
+        val older = kept(week.group, week.weekStart)
+        if (older != null && !week.fetchedAt.isAfter(older.fetchedAt)) return
+        withContext(Dispatchers.IO) {
+            kept.mkdirs()
+            val stale = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(14)
+            kept.listFiles()?.filter { it.lastModified() < stale }?.forEach { it.delete() }
+            keptFile(week.group, week.weekStart)
+                .writeText(buildJsonObject { put("payload", week.payload); put("signature", week.signature) }.toString())
+        }
     }
 
     class Answer(val weeks: List<SignedWeek>, val lease: String?)

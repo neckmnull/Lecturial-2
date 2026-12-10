@@ -44,6 +44,7 @@ class UserPreferences(private val context: Context) {
     private val tutorGroupsKey = stringPreferencesKey("tutor_groups")
     private val tutorIdKey = stringPreferencesKey("tutor_id")
     private val navigatorBetaKey = booleanPreferencesKey("navigator_beta")
+    private val bleShareKey = booleanPreferencesKey("ble_share")
     private val lectureStripeColorKey = intPreferencesKey("widget_lecture_stripe_color")
     private val practiceStripeColorKey = intPreferencesKey("widget_practice_stripe_color")
     private val showClassroomKey = booleanPreferencesKey("widget_show_classroom")
@@ -112,6 +113,13 @@ class UserPreferences(private val context: Context) {
 
     suspend fun setNavigatorBeta(on: Boolean) {
         context.dataStore.edit { it[navigatorBetaKey] = on }
+    }
+
+    /** The schedule from phones nearby over Bluetooth (beta, see BleExchange). Off until turned on in the settings. */
+    val bleShare: Flow<Boolean> = safePreferences.map { it[bleShareKey] ?: false }
+
+    suspend fun setBleShare(on: Boolean) {
+        context.dataStore.edit { it[bleShareKey] = on }
     }
 
     /** Null or empty leaves the tutor mode. */
