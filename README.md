@@ -53,7 +53,7 @@
 <summary>Как проверить, что APK настоящий</summary>
 
 ```text
-SHA-256  34823b28673e6870908cd905767f9102860c893009e616bb55db6f73596898b5
+SHA-256  9437a29da32ad1cc106912803eb8e7acd1515e74918d7e887e981057b371528c
 Пакет    com.rassvet.lecturial2
 ```
 

@@ -27,7 +27,7 @@ internal const val LKS_MAX_BLOCK_MILLIS = 60 * 60 * 1000L
 
 /** The site answered 429, too many requests. It says how long to wait, or five minutes are assumed. */
 class LksThrottledException(retryAfterSeconds: Long?) : IOException("Личный кабинет просит подождать. Обновим позже") {
-    val waitMillis: Long = ((retryAfterSeconds ?: 300L) * 1000L).coerceIn(60_000L, LKS_MAX_BLOCK_MILLIS)
+    val waitMillis: Long = (retryAfterSeconds ?: 300L).coerceIn(60L, LKS_MAX_BLOCK_MILLIS / 1000L) * 1000L
 }
 
 /**
@@ -69,6 +69,9 @@ class LksClient(
     private fun page(path: String): Document {
         val request = Request.Builder().url(BASE + path).header("User-Agent", USER_AGENT).build()
         http.newCall(request).execute().use { response ->
+            if (!response.request.url.isHttps || response.request.url.host != BASE.toHttpUrl().host) {
+                throw LksSignedOutException()
+            }
             // A lapsed session ends on the sign-in form.
             if (response.request.url.encodedPath.startsWith("/login")) throw LksSignedOutException()
             if (response.code == 429) throw LksThrottledException(response.header("Retry-After")?.toLongOrNull())
@@ -125,21 +128,37 @@ class LksClient(
             header.split(';').map { it.trim() }.filter { '=' in it }.forEach { pair ->
                 val name = pair.substringBefore('=').trim()
                 val value = pair.substringAfter('=').trim()
-                cookies[name] = Cookie.Builder().name(name).value(value).hostOnlyDomain(url.host).path("/").secure().build()
+                if (name.isNotEmpty() && value.isNotEmpty()) runCatching {
+                    cookies[name] = Cookie.Builder().name(name).value(value).hostOnlyDomain(url.host).path("/").secure().build()
+                }
             }
         }
 
         // Only the cabinet's own cookies: header() hands them back to the WebView as the cabinet's, whatever set them.
         @Synchronized
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-            if (url.isHttps && url.host == BASE.toHttpUrl().host) cookies.forEach { this.cookies[it.name] = it }
+            if (url.isHttps && url.host == BASE.toHttpUrl().host) cookies.forEach {
+                if (it.value.isEmpty() || it.expiresAt <= System.currentTimeMillis()) this.cookies.remove(it.name)
+                else this.cookies[it.name] = Cookie.Builder().name(it.name).value(it.value)
+                    .hostOnlyDomain(url.host).path(it.path).expiresAt(it.expiresAt).secure().build()
+            }
         }
 
         @Synchronized
-        override fun loadForRequest(url: HttpUrl): List<Cookie> = cookies.values.filter { it.matches(url) }
+        override fun loadForRequest(url: HttpUrl): List<Cookie> {
+            prune()
+            return cookies.values.filter { it.matches(url) }
+        }
 
         @Synchronized
-        fun header(): String = cookies.values.joinToString("; ") { "${it.name}=${it.value}" }
+        fun header(): String {
+            prune()
+            return cookies.values.joinToString("; ") { "${it.name}=${it.value}" }
+        }
+
+        private fun prune() {
+            cookies.values.removeAll { it.value.isEmpty() || it.expiresAt <= System.currentTimeMillis() }
+        }
     }
 
     companion object {

@@ -37,6 +37,7 @@ class WalkAxis {
 
     /** Accelerometer sample (phone frame) with the current orientation quaternion (x, y, z, w) and its phone yaw. */
     fun add(tNs: Long, a0: Double, a1: Double, a2: Double, x: Double, y: Double, z: Double, w: Double, yaw: Double) {
+        if (!(a0 + a1 + a2 + x + y + z + w + yaw).isFinite()) return  // a broken sample would poison the filters for good
         // world = R(q) · a
         val wx = (1 - 2 * (y * y + z * z)) * a0 + 2 * (x * y - z * w) * a1 + 2 * (x * z + y * w) * a2
         val wy = 2 * (x * y + z * w) * a0 + (1 - 2 * (x * x + z * z)) * a1 + 2 * (y * z - x * w) * a2

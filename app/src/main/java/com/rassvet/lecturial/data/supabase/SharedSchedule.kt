@@ -8,6 +8,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -19,7 +20,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
-import java.net.URLEncoder
+import java.security.MessageDigest
 import java.security.KeyFactory
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
@@ -68,7 +69,11 @@ class SharedSchedule(
     /** Signed weeks as they came, to pass on over Bluetooth (one file per group and week, gone after two weeks). */
     private val kept = File(context.filesDir, "signed-weeks")
 
-    private fun keptFile(group: String, weekStart: LocalDate) = File(kept, URLEncoder.encode(group, "UTF-8") + "_$weekStart.json")
+    private fun keptFile(group: String, weekStart: LocalDate): File {
+        val hash = MessageDigest.getInstance("SHA-256").digest(group.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return File(kept, "${hash}_$weekStart.json")
+    }
 
     /** The kept week of [group], checked again (a file can be changed on a rooted phone), or null. */
     suspend fun kept(group: String, weekStart: LocalDate): SignedWeek? = withContext(Dispatchers.IO) {
@@ -98,11 +103,13 @@ class SharedSchedule(
         val body = buildJsonObject { put("p_group", group); put("p_from", from.toString()); put("p_to", to.toString()); put("p_install", install) }
         val answer = Json.parseToJsonElement(post("$url/rest/v1/rpc/want_schedule", body.toString())).jsonObject
         Answer(
-            weeks = answer["snapshots"]?.jsonArray.orEmpty().mapNotNull { row ->
-                val o = row.jsonObject
-                val payload = o["payload"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: return@mapNotNull null
-                val signature = o["signature"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: return@mapNotNull null
-                openSignedWeek(payload, signature, publicKey)?.takeIf { it.group == group }
+            weeks = (answer["snapshots"] as? JsonArray).orEmpty().mapNotNull { row ->
+                runCatching {
+                    val o = row.jsonObject
+                    val payload = o["payload"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: return@runCatching null
+                    val signature = o["signature"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: return@runCatching null
+                    openSignedWeek(payload, signature, publicKey)?.takeIf { it.group == group }
+                }.getOrNull()
             },
             lease = answer["lease"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content,
         )
@@ -137,7 +144,7 @@ fun openSignedWeek(payload: String, signature: String, publicKey: String): Signe
     val o = Json.parseToJsonElement(payload).jsonObject
     if (o["v"]?.jsonPrimitive?.content != "1") return null
     SignedWeek(
-        group = o.getValue("group").jsonPrimitive.content,
+        group = (o.getValue("group") as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content ?: return null,
         weekStart = LocalDate.parse(o.getValue("weekStart").jsonPrimitive.content),
         fetchedAt = Instant.parse(o.getValue("fetchedAt").jsonPrimitive.content),
         siteData = (o.getValue("data") as JsonObject).toString(),

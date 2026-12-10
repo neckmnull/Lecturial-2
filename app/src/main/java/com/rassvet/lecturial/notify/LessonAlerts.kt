@@ -50,6 +50,7 @@ object LessonAlerts {
 
     private const val PREFS = "lesson_alerts"
     private const val KEY_CODES = "codes"
+    private const val MAX_ALARMS = 200
     private const val KEY_ALERTED = "alerted_event"
     private const val ACCENT = 0xFF8AABFF.toInt()
 
@@ -392,7 +393,8 @@ object LessonAlerts {
         val alarmManager = app.getSystemService(AlarmManager::class.java) ?: return
         val exact = Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()
         val codes = LinkedHashSet<Int>()
-        scheduledLessonAlarms(events, now, UniversityZone).forEach { alarm ->
+        // Android allows 500 alarms per app (lessons + deadlines + updates): the nearest ones only, later ones on the next refresh
+        scheduledLessonAlarms(events, now, UniversityZone).sortedBy { it.triggerAtMillis }.take(MAX_ALARMS).forEach { alarm ->
             val code = requestCode(alarm.kind, alarm.event)
             val pending = PendingIntent.getBroadcast(
                 app,
@@ -400,16 +402,13 @@ object LessonAlerts {
                 alarmIntent(app),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            if (exact) {
-                runCatching {
-                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAtMillis, pending)
-                }.getOrElse {
-                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAtMillis, pending)
-                }
-            } else {
+            codes += code  // kept before setting: a failed call must not leave an alarm we can't cancel
+            runCatching {
+                if (exact) alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAtMillis, pending)
+                else alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAtMillis, pending)
+            }.recoverCatching {
                 alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAtMillis, pending)
             }
-            codes += code
         }
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit { putStringSet(KEY_CODES, codes.map(Int::toString).toSet()) }

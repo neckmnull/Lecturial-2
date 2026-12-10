@@ -27,10 +27,19 @@ val supabaseKey = supabase["SUPABASE_PUBLISHABLE_KEY"] ?: sectLines.firstOrNull 
 val supabaseKeyRole = supabaseKey.takeIf { it.startsWith("eyJ") }?.split('.')?.getOrNull(1)
     ?.let { runCatching { String(Base64.getUrlDecoder().decode(it)) }.getOrNull() }
     ?.let { Regex("\"role\"\\s*:\\s*\"([^\"]+)\"").find(it)?.groupValues?.get(1) }
-require(!supabaseKey.startsWith("sb_secret_") && supabaseKeyRole != "service_role") {
+require(!supabaseKey.startsWith("sb_secret_") && !supabaseKey.startsWith("sbp_") &&
+    (!supabaseKey.startsWith("eyJ") || supabaseKeyRole == "anon")) {
     "SUPABASE_PUBLISHABLE_KEY in sect.txt is a secret (admin) key: use the publishable or legacy anon key"
 }
 require(supabaseUrl.isEmpty() || supabaseUrl.startsWith("https://")) { "SUPABASE_URL in sect.txt must be https://…" }
+val naviAccessUrl = supabase["NAVI_ACCESS_URL"].orEmpty().trim()
+require(naviAccessUrl.isEmpty() || Regex("""https://[^/?#@]+[.][^/?#@]+(/.*)?""").matches(naviAccessUrl)) {
+    "NAVI_ACCESS_URL in sect.txt must be https://…"
+}
+
+fun javaStringLiteral(value: String): String = "\"" + value
+    .replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
+    .replace("\t", "\\t").replace("\b", "\\b").replace("\u000c", "\\f") + "\""
 
 android {
     namespace = "com.rassvet.lecturial"
@@ -49,13 +58,13 @@ android {
         // Application (client) ID of the app registered in Microsoft Entra for the Outlook sync.
         // Not a secret: public clients sign in with PKCE. Empty turns the Outlook sync off.
         val msClientId = providers.gradleProperty("lecturial.msClientId").getOrElse("")
-        buildConfigField("String", "MS_CLIENT_ID", "\"$msClientId\"")
-        buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
-        buildConfigField("String", "SUPABASE_KEY", "\"$supabaseKey\"")
+        buildConfigField("String", "MS_CLIENT_ID", javaStringLiteral(msClientId))
+        buildConfigField("String", "SUPABASE_URL", javaStringLiteral(supabaseUrl))
+        buildConfigField("String", "SUPABASE_KEY", javaStringLiteral(supabaseKey))
         // Public half of the key the server signs shared schedule weeks with (base64 SPKI); not a secret.
-        buildConfigField("String", "SNAPSHOT_PUBLIC_KEY", "\"${supabase["SNAPSHOT_PUBLIC_KEY"].orEmpty()}\"")
+        buildConfigField("String", "SNAPSHOT_PUBLIC_KEY", javaStringLiteral(supabase["SNAPSHOT_PUBLIC_KEY"].orEmpty()))
         // The Yandex function that gives the navigator's data to a signed-in LKS account (yandex/navi-access); not a secret.
-        buildConfigField("String", "NAVI_ACCESS_URL", "\"${supabase["NAVI_ACCESS_URL"].orEmpty()}\"")
+        buildConfigField("String", "NAVI_ACCESS_URL", javaStringLiteral(naviAccessUrl))
     }
 
     signingConfigs {
@@ -64,6 +73,7 @@ android {
             storePassword = keystoreProperties.getProperty("storePassword")
             keyAlias = keystoreProperties.getProperty("keyAlias")
             keyPassword = keystoreProperties.getProperty("keyPassword")
+            enableV3Signing = true
         }
     }
 
@@ -111,6 +121,23 @@ android {
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+    }
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+}
+
+// The plain building data (map/, radio/) is git-ignored but may lie on disk: a release must never pack it.
+tasks.matching { it.name == "mergeReleaseAssets" }.configureEach {
+    doLast {
+        outputs.files.filter { it.isDirectory }.forEach { dir ->
+            dir.walk().filter { it.isFile }.forEach { asset ->
+                check(asset.relativeTo(dir).invariantSeparatorsPath.split('/').none { it == "map" || it == "radio" }) {
+                    "Plain building data must not be packaged in a release build: ${asset.relativeTo(dir)}"
+                }
+            }
+        }
     }
 }
 

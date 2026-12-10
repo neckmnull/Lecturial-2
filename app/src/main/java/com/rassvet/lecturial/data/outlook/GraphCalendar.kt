@@ -16,6 +16,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -66,10 +68,15 @@ class GraphCalendar(
     suspend fun markedEvents(calendarId: String, from: LocalDate, to: LocalDate): List<MarkedEvent> {
         val start = from.atStartOfDay(zone).toInstant()
         val end = to.plusDays(1).atStartOfDay(zone).toInstant()
-        var path: String? = "/me/calendars/$calendarId/calendarView?startDateTime=$start&endDateTime=$end" +
+        val base = baseUrl.toHttpUrl()
+        var path: String? = "/me/calendars/${encodeSegment(calendarId)}/calendarView?startDateTime=$start&endDateTime=$end" +
             "&\$select=id,subject,start,end,body&\$top=$PAGE_SIZE"
         val events = ArrayList<MarkedEvent>()
+        val seen = HashSet<String>()
         while (path != null) {
+            if (seen.size >= 50 || !seen.add((baseUrl + path).toHttpUrl().toString())) {
+                throw IOException("Outlook вернул слишком много страниц календаря")
+            }
             val page = get(path)
             val items = page.optJSONArray("value") ?: JSONArray()
             for (index in 0 until items.length()) {
@@ -80,8 +87,12 @@ class GraphCalendar(
                 val endsAt = event.optJSONObject("end")?.optString("dateTime").orEmpty()
                 events += MarkedEvent(event.getString("id"), key = null, look(event.optString("subject"), startsAt, endsAt))
             }
-            // Followed only on Graph itself: the request carries the account's token.
-            path = page.optString("@odata.nextLink").takeIf { it.startsWith(baseUrl) }?.removePrefix(baseUrl)
+            // Followed only on Graph itself (the request carries the account's token); another host ends the list, as before.
+            path = page.optString("@odata.nextLink").toHttpUrlOrNull()?.takeIf { url ->
+                url.scheme == base.scheme && url.host == base.host && url.port == base.port &&
+                    url.username.isEmpty() && url.password.isEmpty() &&
+                    url.encodedPath.startsWith(base.encodedPath.trimEnd('/') + "/") && url.pathSegments.none { it == ".." || it == "." }
+            }?.let { url -> url.encodedPath.removePrefix(base.encodedPath.trimEnd('/')) + url.encodedQuery?.let { "?$it" }.orEmpty() }
         }
         return events
     }
@@ -110,13 +121,13 @@ class GraphCalendar(
             chunk.forEachIndexed { index, operation ->
                 val request = JSONObject().put("id", "$index")
                 when (operation) {
-                    is Operation.Create -> request.put("method", "POST").put("url", "/me/calendars/$calendarId/events")
+                    is Operation.Create -> request.put("method", "POST").put("url", "/me/calendars/${encodeSegment(calendarId)}/events")
                         .put("headers", JSONObject().put("Content-Type", "application/json"))
                         .put("body", eventJson(operation.entry))
-                    is Operation.Update -> request.put("method", "PATCH").put("url", "/me/events/${operation.old.remoteId}")
+                    is Operation.Update -> request.put("method", "PATCH").put("url", "/me/events/${encodeSegment(operation.old.remoteId)}")
                         .put("headers", JSONObject().put("Content-Type", "application/json"))
                         .put("body", eventJson(operation.entry))
-                    is Operation.Delete -> request.put("method", "DELETE").put("url", "/me/events/${operation.old.remoteId}")
+                    is Operation.Delete -> request.put("method", "DELETE").put("url", "/me/events/${encodeSegment(operation.old.remoteId)}")
                 }
                 requests.put(request)
             }
@@ -176,6 +187,11 @@ class GraphCalendar(
     }
 
     private suspend fun get(path: String): JSONObject = send("GET", path, null)
+
+    private fun encodeSegment(value: String): String {
+        require(value != "." && value != "..") { "Invalid calendar identifier" }
+        return java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+    }
 
     private suspend fun send(method: String, path: String, body: JSONObject?): JSONObject = withContext(Dispatchers.IO) {
         var response = call(method, path, body, token(false))

@@ -97,7 +97,9 @@ private fun readNotes(json: String, baseUrl: String): List<WikiNote> {
     return (0 until array.length()).mapNotNull { index ->
         val item = array.optJSONObject(index) ?: return@mapNotNull null
         // Only links into the wiki itself open from the schedule.
-        val url = item.optString("url").takeIf { it.startsWith(baseUrl) } ?: return@mapNotNull null
+        val url = item.optString("url").takeIf {
+            it.startsWith(baseUrl) && ".." !in it.replace("%2e", ".", ignoreCase = true)
+        } ?: return@mapNotNull null
         val day = runCatching { LocalDate.parse(item.optString("day")) }.getOrNull() ?: return@mapNotNull null
         WikiNote(day, item.optString("subject"), item.optString("title"), url)
     }

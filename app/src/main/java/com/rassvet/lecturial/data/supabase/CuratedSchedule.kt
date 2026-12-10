@@ -180,8 +180,8 @@ internal fun mergeCached(cached: JsonArray?, fresh: JsonArray, from: LocalDate, 
 internal fun parseOverrides(json: String): List<ScheduleOverride> = parseOverrides(Json.parseToJsonElement(json).jsonArray)
 
 internal fun parseOverrides(rows: JsonArray): List<ScheduleOverride> = rows.mapNotNull { row ->
-    val o = row.jsonObject
     runCatching {
+        val o = row.jsonObject
         ScheduleOverride(
             id = o.text("id")!!,
             groupName = o.text("group_name")!!,

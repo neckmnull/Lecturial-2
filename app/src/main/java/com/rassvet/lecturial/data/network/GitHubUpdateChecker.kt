@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -68,11 +69,13 @@ class GitHubUpdateChecker(
         if (comparison > 0 || rebuilt) {
             apk ?: throw IOException("В релизе $tag не найден APK-файл")
             val minVersion = requiredMinVersion(release.optString("body"))
+                ?.takeIf { compareVersions(it, latestVersion) <= 0 }
             AppUpdateState.Available(
                 version = latestVersion,
                 releaseUrl = releaseUrl,
                 apkUrl = apk.url,
                 apkName = apk.name,
+                sha256 = apk.digest,
                 required = minVersion != null && compareVersions(currentVersion, minVersion) < 0,
             )
         } else {
@@ -150,6 +153,9 @@ class GitHubUpdateChecker(
                 if (expectedBytes != null && temporary.length() != expectedBytes) {
                     throw IOException("APK скачан не полностью")
                 }
+                if (update.sha256 != null && !sha256Of(temporary).equals(update.sha256, ignoreCase = true)) {
+                    throw IOException("Контрольная сумма APK не совпала, попробуйте ещё раз")
+                }
                 destination.delete()
                 if (!temporary.renameTo(destination)) {
                     temporary.copyTo(destination, overwrite = true)
@@ -170,16 +176,23 @@ class GitHubUpdateChecker(
             val name = asset.optString("name").trim()
             val url = asset.optString("browser_download_url").trim()
             if (name.endsWith(".apk", ignoreCase = true) && isTrustedApkUrl(url)) {
-                val digest = asset.optString("digest").trim().lowercase().removePrefix("sha256:")
-                return ApkAsset(name, url, digest.takeIf { it.matches(Regex("[0-9a-f]{64}")) })
+                val digest = asset.optString("digest").trim().lowercase()
+                return ApkAsset(name, url, digest.takeIf { it.matches(Regex("sha256:[0-9a-f]{64}")) }?.removePrefix("sha256:"))
             }
         }
         return null
     }
 
-    private fun isTrustedApkUrl(url: String): Boolean =
-        url.startsWith(releaseDownloadPrefix) &&
-            url.substringBefore('?').endsWith(".apk", ignoreCase = true)
+    private fun isTrustedApkUrl(url: String): Boolean {
+        val parsed = url.toHttpUrlOrNull() ?: return false
+        val base = releaseDownloadPrefix.toHttpUrlOrNull() ?: return false
+        val rawPath = url.substringBefore('?').substringBefore('#').replace("%2e", ".", ignoreCase = true)
+        if ('\\' in rawPath || rawPath.split('/').any { it == "." || it == ".." }) return false
+        return parsed.scheme == base.scheme && parsed.host == base.host && parsed.port == base.port &&
+            parsed.username.isEmpty() && parsed.password.isEmpty() && parsed.fragment == null &&
+            parsed.encodedPath.startsWith(base.encodedPath.trimEnd('/') + "/") &&
+            parsed.pathSegments.lastOrNull()?.endsWith(".apk", ignoreCase = true) == true
+    }
 
     private companion object {
         const val LATEST_RELEASE_API =
@@ -242,7 +255,9 @@ private fun PackageInfo.signers(withHistory: Boolean): List<String> {
  * `<!-- lecturial-min-version: 1.11.0 -->`. Anything older must update before it can be used.
  */
 internal fun requiredMinVersion(releaseNotes: String): String? =
-    Regex("""lecturial-min-version:\s*v?(\d+(?:\.\d+)*)""").find(releaseNotes)?.groupValues?.get(1)
+    Regex("""lecturial-min-version:\s*v?([0-9]+(?:\.[0-9]+)*)(?=\s*(?:-->|$))""")
+        .find(releaseNotes)?.groupValues?.get(1)
+        ?.takeIf { runCatching { versionParts(it) }.isSuccess }
 
 internal fun compareVersions(first: String, second: String): Int {
     val firstParts = versionParts(first)

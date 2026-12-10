@@ -79,7 +79,9 @@ the release notes on GitHub:
 Installed versions older than that show only an update screen with a download button, on the
 next start (the app checks about every four hours) or from the update notification. Keep the
 line in later releases while the requirement matters: the app reads the latest release only.
-Without the line, updates stay optional.
+Without the line, updates stay optional. The app counts the marker only when a `-->` (or the end
+of the notes) follows the version, and ignores a minimum version above the release's own version,
+so mentioning the marker in prose or a typo in the number cannot lock users out.
 
 ## Calendar sync setup
 

@@ -52,11 +52,16 @@ export async function submit(body: { group?: string; lease?: string; install?: s
   if (!UUID.test(lease)) throw new Invalid("lease");
   if (!Array.isArray(weeks) || weeks.length === 0 || weeks.length > MAX_WEEKS) throw new Invalid("weeks");
   const today = new Date().toISOString().slice(0, 10);
+  const seen = new Set<string>();
   for (const w of weeks) {
     if (typeof w?.weekStart !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(w.weekStart) || mondayOf(w.weekStart) !== w.weekStart)
       throw new Invalid("weekStart");
+    // a repeated week would hit the unique key after the lease is used up
+    if (seen.has(w.weekStart)) throw new Invalid("weekStart");
+    seen.add(w.weekStart);
     if (Math.abs(daysBetween(today, w.weekStart)) > 70) throw new Invalid("week out of range");
     if (w.events === null || typeof w.events !== "object") throw new Invalid("events");
+    canonical(w.events); // too deep fails here, before the lease is used up
   }
 
   // The lease is used up here, in one conditional update: a second request with it finds no row. lease_until stays,
@@ -118,10 +123,11 @@ export async function submit(body: { group?: string; lease?: string; install?: s
 }
 
 /** Same value, keys sorted: the site's JSON can list keys in another order without anything changing. */
-export function canonical(v: unknown): unknown {
-  if (Array.isArray(v)) return v.map(canonical);
+export function canonical(v: unknown, depth = 0): unknown {
+  if (depth > 32) throw new Invalid("events");
+  if (Array.isArray(v)) return v.map((x) => canonical(x, depth + 1));
   if (v && typeof v === "object") {
-    return Object.fromEntries(Object.keys(v as object).sort().map((k) => [k, canonical((v as Record<string, unknown>)[k])]));
+    return Object.fromEntries(Object.keys(v as object).sort().map((k) => [k, canonical((v as Record<string, unknown>)[k], depth + 1)]));
   }
   return v;
 }
@@ -148,6 +154,7 @@ const enc = (s: string) => encodeURIComponent(s);
 
 function mondayOf(iso: string): string {
   const date = new Date(iso + "T00:00:00Z");
+  if (Number.isNaN(date.getTime())) return ""; // "2026-02-99": not a date, so never a Monday
   date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
   return date.toISOString().slice(0, 10);
 }

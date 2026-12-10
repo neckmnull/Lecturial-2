@@ -100,13 +100,14 @@ class BleExchange(
                 preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray?,
             ) {
                 val index = BleWire.index(value)?.takeIf { it in parts.indices }
-                if (index != null) asked[device.address] = index
+                // a few nearby phones at most; a flood of new addresses must not grow the map forever
+                if (index != null && (asked.containsKey(device.address) || asked.size < 64)) asked[device.address] = index
                 if (responseNeeded) server?.sendResponse(device, requestId, if (index != null) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE, 0, null)
             }
 
             override fun onCharacteristicReadRequest(device: BluetoothDevice, requestId: Int, offset: Int, characteristic: BluetoothGattCharacteristic) {
                 val part = parts[asked[device.address] ?: 0]
-                if (offset > part.size) server?.sendResponse(device, requestId, BluetoothGatt.GATT_INVALID_OFFSET, offset, null)
+                if (offset !in 0..part.size) server?.sendResponse(device, requestId, BluetoothGatt.GATT_INVALID_OFFSET, offset, null)
                 else server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, part.copyOfRange(offset, part.size))
             }
 

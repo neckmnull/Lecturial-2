@@ -749,7 +749,7 @@ internal fun RequiredUpdateScreen(
             onCheck = onCheck,
             onDownload = onDownload,
             onInstall = onInstall,
-            onOpenRelease = { uriHandler.openUri(it) },
+            onOpenRelease = { runCatching { uriHandler.openUri(it) } },
         )
     }
 }

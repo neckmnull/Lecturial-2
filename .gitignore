@@ -41,3 +41,6 @@ publication/
 # Building data of the navigator: content, not code; kept outside git, shipped encrypted (docs/SECURITY.md)
 navigator/src/main/assets/map/
 navigator/src/main/assets/radio/
+
+# Python bytecode from running tools/ tests
+__pycache__/

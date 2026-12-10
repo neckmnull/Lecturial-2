@@ -24,6 +24,8 @@ const STALE_MINUTES = 28;
 const WANTED_DAYS = 14;
 const WEEKS_BACK = 1;
 const WEEKS_AHEAD = 2;
+// The site sometimes thinks for 20 s over one week; a stuck request still ends.
+const SITE_TIMEOUT = 30000;
 
 module.exports.handler = async () => {
   const dry = process.env.DRY_RUN;
@@ -92,7 +94,7 @@ class Livewire {
 
   static async open() {
     const cookies = new Map();
-    const res = await fetch(SITE, { headers: { "User-Agent": AGENT } });
+    const res = await fetch(SITE, { headers: { "User-Agent": AGENT }, signal: AbortSignal.timeout(SITE_TIMEOUT) });
     if (!res.ok) throw new Error(`site HTTP ${res.status}`);
     keepCookies(cookies, res);
     const html = await res.text();
@@ -137,7 +139,10 @@ class Livewire {
 
   async update(update) {
     const name = this.fingerprint.name || "main-grid";
+    // the name comes from the page: keep the request (with the session cookie) on the component endpoint
+    if (!/^[A-Za-z0-9._-]+$/.test(name) || name.includes("..")) throw new Error(`bad component name: ${name}`);
     const res = await fetch(`${SITE}livewire/message/${name}`, {
+      signal: AbortSignal.timeout(SITE_TIMEOUT),
       method: "POST",
       headers: {
         "Content-Type": "application/json; charset=utf-8",
@@ -165,6 +170,7 @@ async function rpc(name, args) {
   const res = await fetch(`${process.env.SUPABASE_URL}/rest/v1/rpc/${name}`, {
     method: "POST",
     headers: { apikey: process.env.SUPABASE_KEY, "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(15000),
     body: JSON.stringify({ p_token: process.env.REFRESHER_TOKEN, ...args }),
   });
   if (!res.ok) throw new Error(`${name}: HTTP ${res.status} ${await res.text()}`);
@@ -191,11 +197,13 @@ async function sha256(text) {
   return Buffer.from(await crypto.subtle.digest("SHA-256", Buffer.from(text, "utf8"))).toString("hex");
 }
 
-const decodeEntities = (s) => s
-  .replaceAll("&quot;", '"').replaceAll("&#039;", "'").replaceAll("&apos;", "'")
-  .replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&")
-  .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
-  .replace(/&#[xX]([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)));
+const NAMED = { "&quot;": '"', "&#039;": "'", "&apos;": "'", "&lt;": "<", "&gt;": ">", "&amp;": "&" };
+// one pass (so "&amp;#39;" stays "&#39;"); a code point out of range is dropped instead of throwing
+const decodeEntities = (s) => s.replace(/&(?:quot|#039|apos|lt|gt|amp|#(\d+)|#[xX]([0-9a-fA-F]+));/g, (m, dec, hex) => {
+  if (dec === undefined && hex === undefined) return NAMED[m];
+  const cp = dec !== undefined ? Number(dec) : parseInt(hex, 16);
+  return cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+});
 
 const enc = (s) => encodeURIComponent(s);
 

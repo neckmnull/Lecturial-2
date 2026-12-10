@@ -54,6 +54,18 @@ class SiriusScheduleDataSourceTest {
     }
 
     @Test
+    fun `a site that stalls mid-answer reads as no connection, not as a broken answer`() = runBlocking {
+        server.enqueue(MockResponse().setBody(initialHtml()))
+        server.enqueue(MockResponse().setBody(groupResponse()).setBodyDelay(3, java.util.concurrent.TimeUnit.SECONDS))
+        val client = OkHttpClient.Builder().readTimeout(500, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+        val source = SiriusScheduleDataSource(server.url("/").toString(), client)
+
+        val failure = runCatching { source.fetchWeek("ИОП-ИТ-26/2", LocalDate.of(2026, 8, 31)) }.exceptionOrNull()
+
+        assertTrue(failure.toString(), failure?.message.orEmpty().startsWith("Не удалось связаться с сервером расписания"))
+    }
+
+    @Test
     fun `a cancelled load stops asking the site`() = runBlocking {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) =

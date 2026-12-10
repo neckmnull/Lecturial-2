@@ -14,6 +14,8 @@ import sys
 
 
 def entry(tutor_id: str, code: str, salt: bytes) -> str:
+    if len(salt) != 16:
+        raise ValueError("salt must be 16 bytes")
     mask = hashlib.sha256("Lecturial 2 / tutors".encode()).digest()
     digest = hashlib.pbkdf2_hmac("sha256", code.strip().encode("utf-8"), salt, 210_000, 32)
     masked_hash = bytes(b ^ mask[i] for i, b in enumerate(digest))

@@ -44,7 +44,7 @@ data class DayBlock(
     val detail: String? = null,
     val task: StudyTask? = null,
 ) {
-    val minutes: Int get() = ChronoUnit.MINUTES.between(start, end).toInt()
+    val minutes: Int get() = Math.floorMod(ChronoUnit.MINUTES.between(start, end).toInt(), 24 * 60)
 }
 
 /**
@@ -207,7 +207,8 @@ fun planDay(
     }
     plans.filter { !it.isCompleted }.mapNotNull { it.occurrenceOn(date) }.forEach { plan ->
         val start = plan.dueTime?.takeIf { !plan.isAllDay } ?: return@forEach
-        val end = plan.endTime?.takeIf { it.isAfter(start) } ?: start.plusMinutes(30)
+        val end = plan.endTime?.takeIf { it.isAfter(start) }
+            ?: start.plusMinutes(30).takeIf { it.isAfter(start) } ?: LocalTime.MAX
         blocks += DayBlock(start, end, DayBlockKind.Event, plan.title, plan.type.title)
         busy += start to end
     }
@@ -241,6 +242,7 @@ fun planDay(
             val room = task.due?.takeIf { it.toLocalDate() == date }?.let { minutesBetween(at, it.toLocalTime()) } ?: Int.MAX_VALUE
             if (room < MIN_BLOCK) continue
             val length = minOf(task.minutes, settings.blockMinutes, minutesBetween(at, windowEnd), budget, room)
+            if (length <= 0) continue
             val end = at.plusMinutes(length.toLong())
             blocks += DayBlock(at, end, DayBlockKind.Study, task.title, task.detail, task)
             budget -= length

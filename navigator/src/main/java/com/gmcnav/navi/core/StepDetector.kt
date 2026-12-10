@@ -27,7 +27,8 @@ class StepDetector {
 
     /** Отсчёт акселерометра; возвращает время шага (нс, та же шкала) или 0. */
     fun add(t: Long, ax: Float, ay: Float, az: Float): Long {
-        val x = sqrt((ax * ax + ay * ay + az * az).toDouble()) - 9.81
+        val x = sqrt(ax.toDouble() * ax + ay.toDouble() * ay + az.toDouble() * az) - 9.81
+        if (!x.isFinite() || x > 300) return 0  // a broken sample would poison the filters for good
         if (!init) { init = true; last = t; f1 = x; f2 = x; valley = x; return 0 }
         val dt = (t - last) / 1e9; last = t
         if (dt <= 0 || dt > 0.2) return 0

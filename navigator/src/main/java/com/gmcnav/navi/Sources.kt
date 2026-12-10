@@ -274,7 +274,7 @@ class LiveSource(private val ctx: Context, private val eng: PositionEngine, priv
 
     private fun consume(res: List<android.net.wifi.ScanResult>, now: Long) {
         val ap = HashMap<String, Float>()
-        for (r in res) if (now - r.timestamp * 1000 < 6_000_000_000L) ap[r.BSSID.lowercase()] = r.level.toFloat()
+        for (r in res) if (now - r.timestamp * 1000 in 0 until 6_000_000_000L) ap[(r.BSSID ?: continue).lowercase()] = r.level.toFloat()
         seenResUs = maxOf(seenResUs, res.maxOfOrNull { it.timestamp } ?: 0L)
         if (st.lastScanNs > 0) st.scanIntervalS = st.scanIntervalS * 0.7f + (now - st.lastScanNs) / 1e9f * 0.3f
         st.lastScanNs = now; st.scans++; st.aps = ap.size
@@ -318,7 +318,7 @@ class LiveSource(private val ctx: Context, private val eng: PositionEngine, priv
         }
         for (ci in list) {
             val ts = if (Build.VERSION.SDK_INT >= 30) ci.timestampMillis * 1_000_000 else @Suppress("DEPRECATION") ci.timeStamp
-            if (now - ts >= 10_000_000_000L) continue
+            if (now - ts !in 0 until 10_000_000_000L) continue
             when (ci) {
                 is CellInfoLte -> put("L", ci.cellIdentity.earfcn, ci.cellIdentity.pci, ci.cellSignalStrength.rsrp)
                 is CellInfoNr -> put("N", (ci.cellIdentity as CellIdentityNr).nrarfcn, (ci.cellIdentity as CellIdentityNr).pci, (ci.cellSignalStrength as CellSignalStrengthNr).ssRsrp)
@@ -344,7 +344,7 @@ class ReplayRunner(private val rp: ReplayPart, private val eng: PositionEngine, 
             for (e in ev) {
                 if (!on) break
                 if (speed != lastSpeed) { wall0 = SystemClock.elapsedRealtimeNanos(); sim0 = e.t; lastSpeed = speed }
-                val due = wall0 + ((e.t - sim0) / speed).toLong()
+                val due = wall0 + ((e.t - sim0) / speed.coerceAtLeast(0.01)).toLong()
                 val wait = due - SystemClock.elapsedRealtimeNanos()
                 if (wait > 2_000_000) try { Thread.sleep(wait / 1_000_000) } catch (_: InterruptedException) { break }
                 synchronized(eng) { rp.feed(e, eng) }
@@ -379,7 +379,7 @@ class SimRunner(private val route: () -> Route?, private val st: SourceStatus, p
             val rnd = java.util.Random(3)
             var t = SystemClock.elapsedRealtimeNanos()
             while (on) {
-                try { Thread.sleep((500 / speed).toLong().coerceAtLeast(20)) } catch (_: InterruptedException) { break }
+                try { Thread.sleep((500 / speed.coerceAtLeast(0.01)).toLong().coerceAtLeast(20)) } catch (_: InterruptedException) { break }
                 t += 500_000_000L
                 val r = route() ?: continue
                 if (r !== cur) { cur = r; s = 0.0; dwell = 0.0 }

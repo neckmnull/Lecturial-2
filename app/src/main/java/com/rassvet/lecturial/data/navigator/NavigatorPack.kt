@@ -25,6 +25,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
@@ -120,7 +121,7 @@ class NavigatorPack(
             val o = JSONObject(r.body.string())
             o.getString("url") to o.getString("key")
         }
-        if (!url.startsWith("https://")) throw IOException("Неверный адрес карты")
+        if (url.toHttpUrlOrNull()?.isHttps != true) throw IOException("Неверный адрес карты")
         val (blob, etag, modified) = http.newCall(Request.Builder().url(url).build()).execute().use { r ->
             if (!r.isSuccessful) throw IOException("Карта корпуса не загрузилась (${r.code})")
             Triple(r.body.bytes(), r.header("ETag"), r.header("Last-Modified"))
@@ -130,7 +131,10 @@ class NavigatorPack(
         file.parentFile?.mkdirs()
         File(file.path + ".part").apply {
             writeBytes(blob)
-            if (!renameTo(file)) throw IOException("Не удалось сохранить карту")
+            if (!renameTo(file)) {
+                copyTo(file, overwrite = true)
+                delete()
+            }
         }
         prefs.edit().putString(KEY, sealedKey).putString("url", url)
             .putString("etag", etag).putString("last_modified", if (etag == null) modified else null)
@@ -152,8 +156,15 @@ class NavigatorPack(
 
         /** 12-byte nonce + AES-256-GCM(zip) (tools/navi_pack.py); throws when the key or the data is wrong. */
         internal fun decrypt(blob: ByteArray, keyBase64: String): ByteArray {
+            if (blob.size < 28) throw java.security.GeneralSecurityException("Truncated pack")
+            val key = try {
+                java.util.Base64.getDecoder().decode(keyBase64.trim())
+            } catch (e: IllegalArgumentException) {
+                throw java.security.GeneralSecurityException("Invalid pack key", e)
+            }
+            if (key.size != 32) throw java.security.GeneralSecurityException("Invalid pack key length")
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(java.util.Base64.getDecoder().decode(keyBase64.trim()), "AES"), GCMParameterSpec(128, blob, 0, 12))
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, blob, 0, 12))
             cipher.updateAAD(AAD)
             return cipher.doFinal(blob, 12, blob.size - 12)
         }

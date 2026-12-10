@@ -44,6 +44,11 @@ object UpdateNotifier {
 
     /** Background check about twice a day; inexact, so it costs no exact-alarm permission. */
     fun schedule(context: Context) {
+        if (PendingIntent.getBroadcast(
+                context, NOTIFICATION_ID,
+                Intent(context, UpdateCheckReceiver::class.java).setAction(ACTION_CHECK).setPackage(context.packageName),
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+            ) != null) return
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
         alarmManager.setInexactRepeating(
             AlarmManager.RTC,
@@ -75,7 +80,8 @@ object UpdateNotifier {
     private suspend fun checkNow(app: LecturialApplication, force: Boolean, minInterval: Long) {
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        if (!force && now - prefs.getLong(KEY_LAST_CHECK, 0L) < minInterval) return
+        val last = prefs.getLong(KEY_LAST_CHECK, 0L)
+        if (!force && last <= now && now - last < minInterval) return
         val result = app.updateChecker.check(BuildConfig.VERSION_NAME)
         prefs.edit { putLong(KEY_LAST_CHECK, now) }
         app.preferences.followUpdateCheck(result)

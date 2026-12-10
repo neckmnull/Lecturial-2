@@ -24,7 +24,9 @@ data class WallpaperMotif(val strokes: List<List<MotifPoint>> = emptyList()) {
      */
     fun plusStroke(points: List<MotifPoint>): WallpaperMotif {
         if (points.isEmpty() || isFull) return this
-        val clamped = points.map { MotifPoint(it.x.coerceIn(0f, 1f), it.y.coerceIn(0f, 1f)) }
+        val clamped = points.filter { it.x.isFinite() && it.y.isFinite() }
+            .map { MotifPoint(it.x.coerceIn(0f, 1f), it.y.coerceIn(0f, 1f)) }
+        if (clamped.isEmpty()) return this
         val thinned = thin(clamped).let { stroke ->
             if (stroke.size > 1) stroke else listOf(stroke[0], MotifPoint((stroke[0].x + DOT).coerceAtMost(1f), stroke[0].y))
         }
@@ -97,13 +99,15 @@ fun encodeMotif(motif: WallpaperMotif): String = motif.strokes.joinToString(";")
 
 fun parseMotif(raw: String?): WallpaperMotif {
     if (raw.isNullOrBlank()) return WallpaperMotif()
-    val strokes = raw.split(';').mapNotNull { stroke ->
-        stroke.trim().split(' ').mapNotNull { pair ->
+    var remaining = WallpaperMotif.MAX_POINTS
+    val strokes = raw.splitToSequence(';').take(WallpaperMotif.MAX_STROKES).mapNotNull { stroke ->
+        stroke.trim().splitToSequence(' ').mapNotNull { pair ->
             val (x, y) = pair.split(',').takeIf { it.size == 2 } ?: return@mapNotNull null
             val px = x.toFloatOrNull() ?: return@mapNotNull null
             val py = y.toFloatOrNull() ?: return@mapNotNull null
+            if (!px.isFinite() || !py.isFinite()) return@mapNotNull null
             MotifPoint(px.coerceIn(0f, 1f), py.coerceIn(0f, 1f))
-        }.takeIf { it.size > 1 }
-    }
-    return WallpaperMotif(strokes.take(WallpaperMotif.MAX_STROKES))
+        }.take(remaining).toList().takeIf { it.size > 1 }?.also { remaining -= it.size }
+    }.toList()
+    return WallpaperMotif(strokes)
 }

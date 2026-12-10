@@ -87,6 +87,7 @@ class OutlookSync(private val app: LecturialApplication, private val http: OkHtt
         val url = auth.authorizeUrl(MicrosoftAuth.redirectUri(app), stateToken, Pkce.challenge(verifier))
         runCatching { CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, Uri.parse(url)) }
             .onFailure { failure ->
+                prefs.edit().remove(KEY_VERIFIER).remove(KEY_STATE).apply()
                 _state.update { it.copy(signingIn = false, error = "Не удалось открыть браузер для входа") }
                 Log.e(TAG, "Unable to open the sign-in page", failure)
             }
@@ -117,6 +118,8 @@ class OutlookSync(private val app: LecturialApplication, private val http: OkHtt
             } catch (failure: Throwable) {
                 Log.e(TAG, "Sign-in failed", failure)
                 _state.update { it.copy(signingIn = false, error = failure.message ?: "Не удалось войти") }
+            } finally {
+                prefs.edit().remove(KEY_VERIFIER).remove(KEY_STATE).apply()
             }
         }
     }

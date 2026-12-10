@@ -71,7 +71,7 @@ class VerticalTracker(private val b: Building) {
     private val hT = LongArray(256); private val hV = DoubleArray(256); private var hN = 0
     private var lp = Double.NaN; private var lpT = 0L
     fun pressure(t: Long, hpa: Double) {
-        if (hpa < 800 || hpa > 1100) return
+        if (!hpa.isFinite() || hpa < 800 || hpa > 1100) return
         if (lp.isNaN()) { lp = hpa; lpT = t }
         val dt = ((t - lpT) / 1e9).coerceIn(0.0, 1.0); lpT = t
         lp += (hpa - lp) * kotlin.math.min(1.0, dt / 1.0)
@@ -145,6 +145,7 @@ class VerticalTracker(private val b: Building) {
 
     /** World vertical acceleration (m/s², gravity included) at t; est = the main mode (null: unknown). */
     fun accel(t: Long, az: Double, est: ParticleFilter.Est?): Transit? {
+        if (!az.isFinite()) return null  // one broken sample would poison the filters for good
         val dt = if (lastA == 0L) 0.0 else ((t - lastA) / 1e9).coerceIn(0.0, 0.1); lastA = t
         if (dt <= 0) { aLp = az; bias = az; return null }
         aLp += (az - aLp) * (dt / (LP_RC + dt))

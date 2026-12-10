@@ -155,8 +155,8 @@ private fun JSONObject.optText(key: String): String? =
     if (isNull(key)) null else optString(key).trim().takeIf { it.isNotEmpty() && it != "null" }
 
 private fun JSONObject.optNumber(key: String): Number? = when (val value = opt(key)) {
-    is Number -> value
-    is String -> value.toDoubleOrNull()
+    is Number -> value.takeIf { it.toDouble().isFinite() }
+    is String -> value.toDoubleOrNull()?.takeIf { it.isFinite() }  // "NaN" is no grade, not a 0
     else -> null
 }
 
@@ -180,8 +180,11 @@ fun lksStats(marks: List<LksMark>): List<LksDisciplineStats> =
 fun sameDisciplineName(a: String, b: String): Boolean {
     val first = normalizeDisciplineName(a)
     val second = normalizeDisciplineName(b)
-    return first.isNotEmpty() && second.isNotEmpty() && (first == second || first.startsWith(second) || second.startsWith(first))
+    return first.isNotEmpty() && second.isNotEmpty() && (wordPrefix(first, second) || wordPrefix(second, first))
 }
+
+/** [short] is [long] or its first whole words: "право" is not "правоведение". */
+private fun wordPrefix(short: String, long: String): Boolean = long == short || long.startsWith("$short ")
 
 /** "Математический анализ (Математика)" and "математический анализ" read as one discipline. */
 fun normalizeDisciplineName(name: String): String =
@@ -202,7 +205,7 @@ fun lksMarkFor(
     if (wanted.isEmpty()) return null
     val sameDay = marks.filter { it.date == date }.filter { mark ->
         val name = normalizeDisciplineName(mark.discipline)
-        name.isNotEmpty() && (name == wanted || name.startsWith(wanted) || wanted.startsWith(name))
+        name.isNotEmpty() && (wordPrefix(name, wanted) || wordPrefix(wanted, name))
     }
     if (sameDay.isEmpty()) return null
     val kind = lessonKind(lessonType)
