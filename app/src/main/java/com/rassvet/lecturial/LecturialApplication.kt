@@ -23,8 +23,13 @@ import com.rassvet.lecturial.widget.TodayScheduleWidget
 import java.io.File
 import com.rassvet.lecturial.data.local.DayPlannerStore
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class LecturialApplication : Application() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val preferences by lazy { UserPreferences(this) }
     val database by lazy { LecturialDatabase.create(this) }
     // Only a release build is the file on GitHub; debug and benchmark APKs always differ from it.
@@ -73,6 +78,7 @@ class LecturialApplication : Application() {
 
     /** The navigator's building data, given only to a signed-in LKS account. */
     val navigatorPack by lazy { com.rassvet.lecturial.data.navigator.NavigatorPack(this, lks) }
+    val radioContributions by lazy { com.rassvet.lecturial.data.navigator.RadioContributions(this, lks, scope) }
     val dayPlanner by lazy { DayPlannerStore(this) }
 
     /** Notes of the ИОП-ИТ groups' past pairs on Сириус Wiki. */
@@ -80,6 +86,8 @@ class LecturialApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        val contributions = radioContributions
+        scope.launch { contributions.uploadIfDue() }
         TodayScheduleWidget.updateAll(this)
         LessonAlerts.sync(this)
         DeadlineAlerts.sync(this)

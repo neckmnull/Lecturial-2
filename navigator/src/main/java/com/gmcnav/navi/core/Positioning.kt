@@ -17,6 +17,9 @@ import kotlin.math.sqrt
  * Position for the UI and guidance. (x, y) is the displayed, speed-limited position (never jumps);
  * rawX/rawY the filter's current estimate. heading: map heading (rad, clockwise from north), NaN = unknown.
  */
+/** A Wi-Fi scan with the place the positioning was sure of (crowd learning). */
+class RadioSample(val tNs: Long, val floor: Int, val x: Double, val y: Double, val ap: Map<String, Float>)
+
 class Fix(
     val tNs: Long, val floor: Int, val x: Double, val y: Double, val acc: Double, val heading: Double,
     val source: String, val outside: Boolean = false, val floorProb: Double = 1.0, val moving: Boolean = false,
@@ -106,6 +109,8 @@ class BaroDetector {
 class ParticleFilter(val b: Building, val n: Int = 1200, seed: Long = 7, val useGrid: Boolean = true) {
     val fi = IntArray(n); val px = DoubleArray(n); val py = DoubleArray(n)
     val off = DoubleArray(n); val k = DoubleArray(n); val w = DoubleArray(n)
+    /** The barometer event (its time) that already moved this particle: one event moves a particle one time only. */
+    private val movedBy = LongArray(n)
     var initialized = false; private set
     private val rnd = Random(seed)
     private var poorScans = 0
@@ -124,13 +129,13 @@ class ParticleFilter(val b: Building, val n: Int = 1200, seed: Long = 7, val use
     private fun passable(f: Int, x: Double, y: Double) = !useGrid || b.passableXY(f, x, y)
 
     /** Seeds (a fraction of) the particles around the best Wi-Fi matches. offPrior = (mean, sd) or null = uniform. */
-    fun init(m: Match, offPrior: Pair<Double, Double>?, frac: Double = 1.0) {
+    fun init(m: Match, offPrior: Pair<Double, Double>?, frac: Double = 1.0, priorShare: Double = 0.75, flipShare: Double = 0.0) {
         val top = m.ranked.take(10)
         if (top.isEmpty()) return
         val ws = top.map { it.raw.toDouble().pow(4) }
         val tot = ws.sum()
         val sd = if (m.nAp < 8) 7.0 else 4.0
-        seed(frac, offPrior) {
+        seed(frac, offPrior, priorShare, flipShare) {
             var u = rnd.nextDouble() * tot; var j = 0
             while (j < ws.size - 1 && u > ws[j]) { u -= ws[j]; j++ }
             Triple(b.fi(top[j].floor), top[j].x, top[j].y) to sd
@@ -141,7 +146,12 @@ class ParticleFilter(val b: Building, val n: Int = 1200, seed: Long = 7, val use
     fun initAt(floor: Int, x: Double, y: Double, sd: Double, offPrior: Pair<Double, Double>?) =
         seed(1.0, offPrior) { Triple(b.fi(floor), x, y) to sd }
 
-    private fun seed(frac: Double, offPrior: Pair<Double, Double>?, pick: () -> Pair<Triple<Int, Double, Double>, Double>) {
+    /**
+     * offPrior: (mean, sd) for [priorShare] of the new particles, [flipShare] get mean + π (a corridor walked the wrong way
+     * fits the walls just as well), the rest a uniform offset.
+     */
+    private fun seed(frac: Double, offPrior: Pair<Double, Double>?, priorShare: Double = 0.75, flipShare: Double = 0.0,
+                     pick: () -> Pair<Triple<Int, Double, Double>, Double>) {
         val idx = if (frac >= 1.0 || !initialized) (0 until n).toList() else (0 until n).sortedBy { w[it] }.take((n * frac).toInt())
         val wNew = if (frac >= 1.0 || !initialized) 1.0 / n else (w.sum() / n).coerceAtLeast(1e-12)
         for (i in idx) {
@@ -153,9 +163,16 @@ class ParticleFilter(val b: Building, val n: Int = 1200, seed: Long = 7, val use
             }
             if (!b.passableXY(f, x, y)) { val c = b.snapXY(f, x, y, 6.0); if (c >= 0) { x = b.xOf(c % b.cols); y = b.yOf(c / b.cols) } }
             fi[i] = f; px[i] = x; py[i] = y
-            off[i] = if (offPrior != null && rnd.nextDouble() < 0.75) offPrior.first + gauss() * offPrior.second else rnd.nextDouble() * 2 * PI
+            val u = rnd.nextDouble()
+            off[i] = when {
+                offPrior == null -> rnd.nextDouble() * 2 * PI
+                u < priorShare -> offPrior.first + gauss() * offPrior.second
+                u < priorShare + flipShare -> offPrior.first + PI + gauss() * offPrior.second
+                else -> rnd.nextDouble() * 2 * PI
+            }
             k[i] = 0.9 + rnd.nextDouble() * 0.2
             w[i] = wNew
+            movedBy[i] = 0L
         }
         normalize()
         initialized = true
@@ -183,13 +200,23 @@ class ParticleFilter(val b: Building, val n: Int = 1200, seed: Long = 7, val use
     }
 
     /**
+     * Weak compass: particles whose heading offset disagrees with the magnetic one lose a little weight. Robust (a floor of
+     * [floor]), so a disturbed compass near steel only slows the cloud down instead of turning it.
+     */
+    fun compass(mean: Double, sd: Double, floor: Double) {
+        for (i in 0 until n) { val d = Orientation.wrap(off[i] - mean); w[i] *= floor + (1 - floor) * exp(-0.5 * d * d / (sd * sd)) }
+        normalize()
+    }
+
+    /**
      * Particles near stairs / lifts / escalators may move to another floor of that connector.
      * baro: +1 up / −1 down (fresh barometer event), 0 none. With an event the move is likely and must agree with it;
      * without one a floor change is possible (lift doors, weak signal) but penalised.
      */
-    fun floorMoves(baro: Int) {
-        val p = if (baro != 0) 0.3 else 0.03
+    fun floorMoves(baro: Int, event: Long = 0L, pEvent: Double = 0.3) {
+        val p = if (baro != 0) pEvent else 0.03
         for (i in 0 until n) {
+            if (baro != 0 && movedBy[i] == event) continue
             if (rnd.nextDouble() > p) continue
             for (c in connPts) {
                 if (c.fi != fi[i] || hypot(px[i] - c.x, py[i] - c.y) > c.r) continue
@@ -202,7 +229,7 @@ class ParticleFilter(val b: Building, val n: Int = 1200, seed: Long = 7, val use
                 var nx = tp[0] + gauss(); var ny = tp[1] + gauss()
                 if (!b.passableXY(tfi, nx, ny)) { val cc = b.snapXY(tfi, tp[0], tp[1], 3.0); if (cc < 0) break; nx = b.xOf(cc % b.cols); ny = b.yOf(cc / b.cols) }
                 fi[i] = tfi; px[i] = nx; py[i] = ny
-                if (baro == 0) w[i] *= 0.5
+                if (baro == 0) w[i] *= 0.5 else movedBy[i] = event
                 break
             }
         }
@@ -287,18 +314,18 @@ class ParticleFilter(val b: Building, val n: Int = 1200, seed: Long = 7, val use
     private fun neff(): Double { var s = 0.0; for (i in 0 until n) s += w[i] * w[i]; return 1.0 / s }
 
     private fun resample() {
-        val nf = IntArray(n); val nx = DoubleArray(n); val ny = DoubleArray(n); val no = DoubleArray(n); val nk = DoubleArray(n)
+        val nf = IntArray(n); val nx = DoubleArray(n); val ny = DoubleArray(n); val no = DoubleArray(n); val nk = DoubleArray(n); val nm = LongArray(n)
         val step = 1.0 / n; var u = rnd.nextDouble() * step; var c = w[0]; var j = 0
         for (i in 0 until n) {
             while (u > c && j < n - 1) { j++; c += w[j] }
-            nf[i] = fi[j]; nx[i] = px[j]; ny[i] = py[j]; no[i] = off[j]; nk[i] = k[j]
+            nf[i] = fi[j]; nx[i] = px[j]; ny[i] = py[j]; no[i] = off[j]; nk[i] = k[j]; nm[i] = movedBy[j]
             u += step
         }
         for (i in 0 until n) {
             fi[i] = nf[i]
             val jx = nx[i] + gauss() * 0.15; val jy = ny[i] + gauss() * 0.15
             if (passable(nf[i], jx, jy)) { px[i] = jx; py[i] = jy } else { px[i] = nx[i]; py[i] = ny[i] }
-            off[i] = no[i] + gauss() * 0.02; k[i] = nk[i]; w[i] = 1.0 / n
+            off[i] = no[i] + gauss() * 0.02; k[i] = nk[i]; w[i] = 1.0 / n; movedBy[i] = nm[i]
         }
     }
 
@@ -351,6 +378,8 @@ class PositionEngine(
     val useRadio: Boolean = true, val useBaro: Boolean = true,
 ) {
     var exclude: ((FpPoint) -> Boolean)? = null
+    /** Confident labelled scans for crowd learning (null = not collecting). */
+    var onSample: ((RadioSample) -> Unit)? = null
     var excludeCell: ((CellPoint) -> Boolean)? = null
     var onFix: ((Fix) -> Unit)? = null
     var fix: Fix? = null; private set
@@ -381,6 +410,7 @@ class PositionEngine(
     private var pendFi = -1; private var pendCount = 0
     private var outsideCount = 0
     private var lastWifi: PosEst? = null
+    private var lastWifiNs = 0L
     // standing detection: |a| variance over ~1 s
     private val accMag = DoubleArray(100); private var accN = 0
     // displayed (speed-limited) position
@@ -388,7 +418,7 @@ class PositionEngine(
 
     fun reset() {
         fix = null; knn.reset(); steps.reset(); yawN = 0; dispFi = -1; pendFi = -1; pendCount = 0; outsideCount = 0
-        stepCount = 0; scans = 0; magGameDiff = Double.NaN; dispX = Double.NaN
+        stepCount = 0; scans = 0; magGameDiff = Double.NaN; dispX = Double.NaN; lastWifiNs = 0L
     }
 
     private var lastAccT = 0L
@@ -439,7 +469,11 @@ class PositionEngine(
         val yw = yawAt(t)
         if (yw.isNaN()) return
         pf.step(yw, STEP_LEN, if (regripSteps > 0) 0.2 else 0.012)
+        if (!magGameDiff.isNaN()) pf.compass(magGameDiff, Math.toRadians(COMPASS_SD), COMPASS_FLOOR)
         if (regripSteps > 0) regripSteps--
+        // a fresh floor event moves particles at stairs / lifts as the walker steps, not only at the next scan (up to 30 s later)
+        val ev = baro.evidence(t)
+        if (useGrid && ev != 0) pf.floorMoves(ev, baro.last!!.tNs, 0.05)
         emit(t, "pdr")
     }
 
@@ -477,15 +511,22 @@ class PositionEngine(
             if (m.ranked.isNotEmpty() && m.ranked[0].raw >= 0.15f) { pf.init(m, offPrior()); emit(t, "wifi") }
             return
         }
-        if (useGrid) pf.floorMoves(baro.evidence(t))
+        if (useGrid) pf.floorMoves(baro.evidence(t), baro.last?.tNs ?: 0L)
         val est = pf.estimate()
         // sensor resetting: a few particles at confident Wi-Fi candidates, so a lost cloud can recover
-        if (m.ranked.isNotEmpty() && m.ranked[0].raw >= 0.3f && m.nAp >= 8) pf.init(m, est.off to Math.toRadians(25.0), 0.03)
+        // (their heading offsets: mostly the cloud's, some reversed or free, so a cloud walking the wrong way can recover)
+        if (m.ranked.isNotEmpty() && m.ranked[0].raw >= 0.3f && m.nAp >= 8) pf.init(m, est.off to Math.toRadians(25.0), 0.03, 0.5, 0.2)
+        // back-to-back scans (every ~2 s) repeat each other's errors: each counts for less; a scan after a long gap (Android's
+        // 4 scans / 2 min limit) counts in full
+        val gapS = if (lastWifiNs == 0L) 30.0 else (t - lastWifiNs) / 1e9
+        lastWifiNs = t
+        var temper = if (standing) 0.35 else (WIFI_TEMPER + gapS / 20.0).coerceAtMost(1.0)
         // gating: a compact cloud and a scan pointing far away -> weak update (persistent disagreement re-seeds below)
-        var temper = if (standing) 0.35 else 1.0
         val best = m.ranked.firstOrNull()
-        if (best != null && est.acc < 12 && hypot(best.x - est.x, best.y - est.y) > 35 && b.fi(best.floor) == est.fi) { temper *= 0.3; gated++ }
+        val gate = best != null && est.acc < 12 && hypot(best.x - est.x, best.y - est.y) > 35 && b.fi(best.floor) == est.fi
+        if (gate) { temper *= 0.3; gated++ }
         pf.wifi(m, temper)
+        if (!gate) offerSample(t, apKnown, est)
         if (pf.needsReseed()) { reseeds++; pf.init(m, offPrior(), 0.3); pf.reseeded() }
         // strong floor evidence: the scans keep voting for another floor (≥ 60 % of the top-10 weight, 3 scans in a row)
         // -> half the particles re-seeded from Wi-Fi. Floors otherwise change only at stairs / lifts (and data gaps, e.g. a
@@ -509,6 +550,19 @@ class PositionEngine(
         if (!pdr || !pf.initialized || !useRadio) return
         val top = cm.match(cells, excludeCell)
         if (top.isNotEmpty()) pf.cells(top)
+    }
+
+    /**
+     * Crowd learning: a scan labelled with where the filter was sure the phone was BEFORE this scan (the scan does not
+     * vouch for itself), kept only when the scan then agrees with it. Only the building's known access points.
+     */
+    private fun offerSample(t: Long, ap: Map<String, Float>, before: ParticleFilter.Est) {
+        val sink = onSample ?: return
+        if (outsideCount >= 2 || ap.size < LEARN_MIN_APS || stepCount < LEARN_MIN_STEPS) return
+        if (before.acc > LEARN_MAX_ACC || before.floorProb[before.fi] < LEARN_MIN_FLOOR_P) return
+        val after = pf.estimate()
+        if (after.fi != before.fi || hypot(after.x - before.x, after.y - before.y) > LEARN_AGREE_M) return
+        sink(RadioSample(t, b.floorOf(before.fi), before.x, before.y, ap))
     }
 
     private fun offPrior(): Pair<Double, Double>? = if (magGameDiff.isNaN()) null else magGameDiff to Math.toRadians(30.0)
@@ -562,6 +616,16 @@ class PositionEngine(
 
     companion object {
         const val STEP_LEN = 0.58
+        // tuned on the NTU replays (PositioningReplayBenchmark)
+        const val COMPASS_SD = 90.0
+        const val COMPASS_FLOOR = 0.3
+        const val WIFI_TEMPER = 0.45
+        // crowd-learning gate, tuned on the replays: labels median 1.5 m, p90 2.4 m, < 1 % off by > 8 m, no wrong floor
+        const val LEARN_MIN_APS = 8
+        const val LEARN_MIN_STEPS = 80
+        const val LEARN_MAX_ACC = 2.5
+        const val LEARN_MIN_FLOOR_P = 0.95
+        const val LEARN_AGREE_M = 1.5
         /** Best similarity below this: the scan is not from a calibrated place of this building ("same place" ≳ 0.2–0.4). */
         const val RADIO_OK = 0.2f
     }
