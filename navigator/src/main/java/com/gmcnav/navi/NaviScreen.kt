@@ -444,7 +444,7 @@ class NaviScreen(
         mapShown = true
         // per site: a new map version clears that site's search history (room ids change)
         // available() is the whole length of a fresh asset stream, compressed or not (openFd fails on compressed ones).
-        runCatching { assets.open("${Core.site.prefix}map/places.json").use { it.available().toLong() } }.getOrNull()?.let { stamp ->
+        runCatching { SitePack.open(host, "${Core.site.prefix}map/places.json").use { it.available().toLong() } }.getOrNull()?.let { stamp ->
             if (prefs.getLong("mapStamp_${Core.site.id}", -1) != stamp) prefs.edit().putLong("mapStamp_${Core.site.id}", stamp).remove(histKey()).apply()
         }
         data = d
@@ -687,16 +687,16 @@ class NaviScreen(
     private var posMsg: String? = null
     private val geoListener = android.location.LocationListener { onGeo(it) }
 
-    private fun startGeo() {
+    private var geoGps = false   // GPS is only needed until the user is known to be at the active site
+
+    private fun startGeo(gps: Boolean = true) {
         val lm = getSystemService(android.location.LocationManager::class.java) ?: return
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
-        for (p in listOf(android.location.LocationManager.GPS_PROVIDER, android.location.LocationManager.NETWORK_PROVIDER)) {
-            runCatching {
-                if (!lm.isProviderEnabled(p)) return@runCatching
-                lm.getLastKnownLocation(p)?.let { onGeo(it) }
-                lm.requestLocationUpdates(p, 5000L, 10f, geoListener, Looper.getMainLooper())
-            }
-        }
+        val providers = listOfNotNull(android.location.LocationManager.GPS_PROVIDER.takeIf { gps }, android.location.LocationManager.NETWORK_PROVIDER)
+            .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+        geoGps = android.location.LocationManager.GPS_PROVIDER in providers
+        for (p in providers) runCatching { lm.requestLocationUpdates(p, 5000L, 10f, geoListener, Looper.getMainLooper()) }
+        for (p in providers) runCatching { lm.getLastKnownLocation(p)?.let { onGeo(it) } }
     }
 
     private fun stopGeo() { runCatching { getSystemService(android.location.LocationManager::class.java)?.removeUpdates(geoListener) } }
@@ -721,6 +721,11 @@ class NaviScreen(
         geoAwayM = dAct
         geoAt = det.site?.short ?: ""
         geoT = System.currentTimeMillis()
+        // At the active site the network fix is enough to notice leaving it; GPS only drains the battery indoors.
+        if (geoGps && !geoAway && det.site?.id == act.id && geoT - loc.time < 2 * 60_000L &&
+            runCatching { getSystemService(android.location.LocationManager::class.java)?.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER) }.getOrNull() == true) {
+            stopGeo(); startGeo(gps = false)
+        }
         android.util.Log.i(TAG, "geo: ${loc.provider} ±${loc.accuracy.toInt()} m, site=${det.site?.id} active=${act.id} ${dAct.toInt()} m from it${if (geoAway) " (away)" else ""}")
         // automatic switching: two consecutive fixes at another site, not while guiding
         val want = det.site?.id

@@ -78,7 +78,7 @@ data class OpenLessonRequest(val key: Long, val date: LocalDate, val eventId: St
     val rowKey: String get() = "lesson-$date-$eventId"
 }
 
-internal enum class SettingsDestination { LanguageTeacher, Appearance, Widget, Names, Extracurricular, Outlook, GoogleCalendar, Testing, About, Privacy, Guide, Curator }
+internal enum class SettingsDestination { LanguageTeacher, Appearance, Widget, Names, Extracurricular, Outlook, GoogleCalendar, Testing, About, Privacy, Terms, Guide, Curator }
 internal enum class MainSection { Schedule, Study, Plans, Statistics, Navigator, Settings }
 internal enum class AppearanceSection { Settings, BuiltInEditor, CustomEditor }
 
@@ -162,6 +162,7 @@ fun LecturialApp(
             MicroGuide.start(context, LocalDate.now(com.rassvet.lecturial.model.UniversityZone))
         }
     }
+    var termsAccepted by rememberSaveable { mutableStateOf(Terms.accepted(context)) }
     var seenReplays by rememberSaveable { mutableIntStateOf(FirstRun.replays) }
     LaunchedEffect(FirstRun.replays) {
         if (FirstRun.replays != seenReplays) {
@@ -189,6 +190,11 @@ fun LecturialApp(
                 onDownload = onDownloadUpdate,
                 onInstall = onInstallUpdate,
             )
+            return@MaterialYouBackground
+        }
+        // Set up before the agreement existed (or before its current version): accept it once to go on.
+        if (firstRun == false && !termsAccepted) {
+            TermsGate(context, onAccepted = { termsAccepted = true })
             return@MaterialYouBackground
         }
         AnimatedContent(

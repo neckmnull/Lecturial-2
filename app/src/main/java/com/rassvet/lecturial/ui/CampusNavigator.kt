@@ -49,6 +49,18 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gmcnav.navi.NaviColors
 import com.gmcnav.navi.NaviScreen
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.rassvet.lecturial.LecturialApplication
+import com.rassvet.lecturial.data.navigator.NavigatorPack
 
 /**
  * НТУ Навигатор, built into Lecturial (the `navigator` module, by its author): walks people through the main building.
@@ -182,8 +194,9 @@ internal fun rememberCampusNavigator(enabled: Boolean): CampusNavigatorHolder? {
  * scans or location. Back closes its sheets and route first, then calls [onLeave].
  */
 @Composable
-internal fun CampusNavigatorLayer(holder: CampusNavigatorHolder, visible: Boolean, onLeave: () -> Unit) {
-    LaunchedEffect(visible, holder.pendingRoom) { if (visible) holder.open() }
+internal fun CampusNavigatorLayer(holder: CampusNavigatorHolder, visible: Boolean, ready: Boolean, onLeave: () -> Unit) {
+    // ready: the building data is here (a signed-in LKS account, NavigatorPack); a queued room waits for it
+    LaunchedEffect(visible, holder.pendingRoom, ready) { if (visible && ready) holder.open() }
     val screen = holder.screen ?: return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(screen, lifecycle, visible) {
@@ -252,6 +265,45 @@ internal fun CampusNavigatorPlaceholder(holder: CampusNavigatorHolder, settled: 
         // The navigator's own map ground (see Ya.MAP_BG), so its loading screen follows without a flash.
         val ground = if (colors.surface.luminance() < 0.5f) colors.surface else Color(0xFFECEFEA)
         Box(Modifier.fillMaxSize().background(ground), contentAlignment = Alignment.Center) { LoadingIndicator() }
+    }
+}
+
+/**
+ * The tab before the building data is on the phone: the navigator opens only for a signed-in LKS account
+ * (the data is the university's and isn't public). Sign-in, loading, or what went wrong with a retry.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun CampusNavigatorGate(state: NavigatorPack.State, onRetry: () -> Unit) {
+    val lks = (LocalContext.current.applicationContext as LecturialApplication).lks
+    var signingIn by rememberSaveable { mutableStateOf(false) }
+    if (signingIn) {
+        LksLoginScreen(onSignedIn = { cookies -> lks.connect(cookies); signingIn = false }, onClose = { signingIn = false })
+        return
+    }
+    Column(
+        Modifier.fillMaxSize().padding(32.dp).testTag("navigator-gate"),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Навигатор по корпусу", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        when (state) {
+            NavigatorPack.State.NeedLks -> {
+                Text(
+                    "Карта корпуса открывается после входа в личный кабинет студента (ЛКС). Войдите — и она загрузится.",
+                    style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
+                )
+                Button(onClick = { signingIn = true }) { Text("Войти в ЛКС") }
+            }
+            NavigatorPack.State.Loading, NavigatorPack.State.Ready -> {
+                LoadingIndicator()
+                Text("Загружаю карту корпуса…", style = MaterialTheme.typography.bodyLarge)
+            }
+            is NavigatorPack.State.Failed -> {
+                Text(state.message, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                Button(onClick = onRetry) { Text("Повторить") }
+            }
+        }
     }
 }
 

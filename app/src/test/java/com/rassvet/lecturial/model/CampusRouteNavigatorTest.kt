@@ -6,14 +6,21 @@ import com.gmcnav.navi.core.Search
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 
 /**
  * «Как пройти» against the built-in navigator's own map and search: a room the schedule leads to is either found as
  * exactly that room or not on the map at all (then the navigator says so), never another room.
+ * The building data is not in git (tools/navi_pack.py): without a local copy the test is skipped.
  */
 class CampusRouteNavigatorTest {
-    private val search = Search(Building(FileAssets(File("../navigator/src/main/assets"))))
+    private val assets = File("../navigator/src/main/assets")
+    private val search by lazy { Search(Building(FileAssets(assets))) }
+
+    @Before
+    fun buildingData() = assumeTrue("no local building data", File(assets, "map/places.json").isFile)
     private val siteRooms = javaClass.classLoader!!.getResource("site_rooms.txt")!!.readText(Charsets.UTF_8)
         .lines().map { it.trim() }.filter { it.isNotEmpty() }
 

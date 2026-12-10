@@ -205,7 +205,7 @@ class LiveSource(private val ctx: Context, private val eng: PositionEngine, priv
         on = true
         ctx.registerReceiver(receiver, IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION), null, h)
         for ((type, us) in listOf(Sensor.TYPE_ACCELEROMETER to 10_000, Sensor.TYPE_GAME_ROTATION_VECTOR to 20_000,
-                                   Sensor.TYPE_ROTATION_VECTOR to 40_000, Sensor.TYPE_PRESSURE to 40_000)) {
+                                   Sensor.TYPE_ROTATION_VECTOR to 40_000, Sensor.TYPE_PRESSURE to 200_000)) {  // pressure: BaroDetector keeps 1 sample / 0.5 s
             sm.getDefaultSensor(type)?.let { sm.registerListener(sensors, it, us, 0, h) }
         }
         checkLimited()
@@ -215,12 +215,14 @@ class LiveSource(private val ctx: Context, private val eng: PositionEngine, priv
 
     fun stop() {
         on = false
-        h.post {
+        val cleanup = Runnable {
             runCatching { ctx.unregisterReceiver(receiver) }
             runCatching { sm.unregisterListener(sensors) }
             stopSysScans()
             h.removeCallbacks(tick)
         }
+        // Already on the positioning thread (Positioning.stop): clean up now, a post after quitSafely() would be dropped.
+        if (Looper.myLooper() == h.looper) cleanup.run() else h.post(cleanup)
     }
 
     private var lastCellNs = 0L

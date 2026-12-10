@@ -83,7 +83,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 
-private enum class SetupStep { Welcome, Group, Account, Notifications, Look, Layout, Done }
+private enum class SetupStep { Welcome, Terms, Group, Account, Notifications, Look, Layout, Done }
 
 /** Whether the first-launch setup was finished, or skipped by someone who used the app before it. */
 internal object FirstRun {
@@ -133,6 +133,8 @@ internal fun FirstRunSetup(
     var regroup by rememberSaveable { mutableStateOf(false) }
     val steps = SetupStep.entries.filter { it != SetupStep.Account || !state.isStaff }
     val chosen = state.selectedGroup != null && !state.choosingLanguageTeacher
+    val context = LocalContext.current
+    var accepted by rememberSaveable { mutableStateOf(Terms.accepted(context)) }
     fun next() {
         steps.getOrNull(steps.indexOf(step) + 1)?.let { step = it } ?: onFinished()
     }
@@ -163,7 +165,7 @@ internal fun FirstRunSetup(
                 LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
                 val optional = step == SetupStep.Account || step == SetupStep.Notifications || step == SetupStep.Look ||
                     step == SetupStep.Layout
-                val forward = optional || (step == SetupStep.Group && chosen)
+                val forward = optional || (step == SetupStep.Group && chosen) || (step == SetupStep.Terms && accepted)
                 TextButton(onClick = ::next, enabled = forward) {
                     Text(if (optional) "Пропустить" else "Далее", modifier = Modifier.alpha(if (forward) 1f else 0f))
                 }
@@ -181,6 +183,7 @@ internal fun FirstRunSetup(
         ) { current ->
             when (current) {
                 SetupStep.Welcome -> WelcomeStep(onStart = ::next)
+                SetupStep.Terms -> TermsAcceptPage(context, "Соглашение", onAccepted = { accepted = true; next() })
                 SetupStep.Group -> if (state.choosingLanguageTeacher && state.selectedGroup != null && !regroup) {
                     LanguageTeacherSelectionScreen(
                         state = state,

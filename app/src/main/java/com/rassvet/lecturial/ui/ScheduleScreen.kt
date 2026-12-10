@@ -103,6 +103,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.platform.LocalUriHandler
 import com.rassvet.lecturial.data.wiki.hasSiriusWiki
+import com.rassvet.lecturial.data.navigator.NavigatorPack
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.activity.compose.PredictiveBackHandler
@@ -307,6 +308,15 @@ internal fun ScheduleScreen(
     // pair's room. Kept outside the tab transition: leaving the tab keeps the map and the route.
     val navigatorBeta by (context.applicationContext as LecturialApplication).preferences.navigatorBeta.collectAsState(initial = false)
     val campusNavigator = rememberCampusNavigator(enabled = navigatorBeta)
+    // The building data comes only to a signed-in LKS account; signing out closes the navigator and deletes it.
+    val navigatorPack = (context.applicationContext as LecturialApplication).navigatorPack
+    val packState by navigatorPack.state.collectAsState()
+    val packReady = packState == NavigatorPack.State.Ready
+    // The personal account: its journal on the lessons (below) and the navigator's access.
+    val lksState by (context.applicationContext as LecturialApplication).lks.state.collectAsState()
+    LaunchedEffect(packReady) { if (!packReady) campusNavigator?.release(forGood = true) }
+    val onNavigatorTab = mainSection == MainSection.Navigator
+    LaunchedEffect(onNavigatorTab, lksState.connected) { if (onNavigatorTab && lksState.connected) navigatorPack.ensure() }
     val campusRoute: ((String) -> Unit)? = remember(campusNavigator) {
         campusNavigator?.let { navigator -> { room -> navigator.cancelLeave(); navigator.routeTo(room); mainSection = MainSection.Navigator } }
     }
@@ -335,8 +345,7 @@ internal fun ScheduleScreen(
     }
     val guideDay = state.now.toLocalDate()
     var microTip by remember(guideDay, guideTips) { mutableStateOf(MicroGuide.tipIndex(context, guideDay, guideTips.size)) }
-    // The personal account's journal: grades and attendance on the lessons, for students.
-    val lksState by (LocalContext.current.applicationContext as LecturialApplication).lks.state.collectAsState()
+    // The personal account's journal: grades and attendance on the lessons, for students (lksState above).
     val lksMarks = if (state.isStaff) emptyList() else lksState.snapshot?.marks.orEmpty()
     // Сириус Wiki keeps notes of the ИОП-ИТ groups' pairs: a pair with one opens it.
     val wiki = (LocalContext.current.applicationContext as LecturialApplication).wiki
@@ -387,7 +396,7 @@ internal fun ScheduleScreen(
         try {
             backEvents.collect { event -> predictiveBackProgress.snapTo(event.progress) }
             when (settingsSection) {
-                SettingsDestination.Privacy -> settingsSection = SettingsDestination.About
+                SettingsDestination.Privacy, SettingsDestination.Terms -> settingsSection = SettingsDestination.About
                 SettingsDestination.Widget -> settingsSection = SettingsDestination.Appearance
                 null -> mainSection = MainSection.Schedule
                 else -> settingsSection = null
@@ -431,7 +440,7 @@ internal fun ScheduleScreen(
                 .swipeThrough(if (tabSwipe) tabs else emptyList(), mainSection, animateSelection = false) { openSection(it) },
         ) {
             campusNavigator?.let { navigator ->
-                CampusNavigatorLayer(navigator, visible = navigatorSettled, onLeave = { mainSection = MainSection.Schedule })
+                CampusNavigatorLayer(navigator, visible = navigatorSettled, ready = packReady, onLeave = { mainSection = MainSection.Schedule })
             }
             navigation.AnimatedContent(
                 modifier = Modifier.fillMaxSize(),
@@ -443,7 +452,7 @@ internal fun ScheduleScreen(
                     } else {
                         fun settingsDepth(section: SettingsDestination?): Int = when (section) {
                             null -> 1
-                            SettingsDestination.Widget, SettingsDestination.Privacy -> 3
+                            SettingsDestination.Widget, SettingsDestination.Privacy, SettingsDestination.Terms -> 3
                             else -> 2
                         }
                         val initialDepth = if (initialState.first != MainSection.Settings) 0 else settingsDepth(initialState.second)
@@ -551,6 +560,7 @@ internal fun ScheduleScreen(
                         updateState = state.appUpdateState,
                         onBack = { settingsSection = null },
                         onOpenPrivacy = { settingsSection = SettingsDestination.Privacy },
+                        onOpenTerms = { settingsSection = SettingsDestination.Terms },
                         onCheckForUpdates = onCheckForUpdates,
                         onDownloadUpdate = onDownloadUpdate,
                         onInstallUpdate = onInstallUpdate,
@@ -566,6 +576,10 @@ internal fun ScheduleScreen(
                         onBack = { settingsSection = null },
                     )
                     SettingsDestination.Privacy -> PrivacyScreen(
+                        modifier = nestedModifier,
+                        onBack = { settingsSection = SettingsDestination.About },
+                    )
+                    SettingsDestination.Terms -> TermsScreen(
                         modifier = nestedModifier,
                         onBack = { settingsSection = SettingsDestination.About },
                     )
@@ -594,7 +608,8 @@ internal fun ScheduleScreen(
                     )
                 }
             } else if (selectedSection == MainSection.Navigator && campusNavigator != null) {
-                CampusNavigatorPlaceholder(campusNavigator, settled = navigatorSettled)
+                if (packReady) CampusNavigatorPlaceholder(campusNavigator, settled = navigatorSettled)
+                else CampusNavigatorGate(packState, onRetry = navigatorPack::ensure)
             } else if (selectedSection == MainSection.Statistics) {
                 AnalyticsScreen(onBack = null)
             } else if (selectedSection == MainSection.Study) {

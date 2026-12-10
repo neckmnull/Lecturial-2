@@ -123,15 +123,15 @@ class Prefetch(private val app: Context, files: List<String>, prio: Int) {
     init {
         thread(name = "load-io") {
             Process.setThreadPriority(prio)
-            for (f in files) { runCatching { data[f] = app.assets.open(f).use { it.readBytes() } }; ready.getValue(f).countDown() }
+            for (f in files) { runCatching { data[f] = SitePack.open(app, f).use { it.readBytes() } }; ready.getValue(f).countDown() }
         }
     }
 
     /** The prefetched bytes (each file once), or a direct read (missing files throw as before). */
     fun open(path: String): java.io.InputStream {
-        val l = ready[path] ?: return app.assets.open(path)
+        val l = ready[path] ?: return SitePack.open(app, path)
         l.await()
-        return data.remove(path)?.let { java.io.ByteArrayInputStream(it) } ?: app.assets.open(path)
+        return data.remove(path)?.let { java.io.ByteArrayInputStream(it) } ?: SitePack.open(app, path)
     }
 }
 
@@ -167,8 +167,6 @@ object Core {
     val radioReady: Boolean get() = active?.radioDone == true
     val error: String? get() = active?.error
     lateinit var replayIndex: ReplayIndex; private set
-
-    fun assets(ctx: Context) = AssetSource { ctx.assets.open(it) }
 
     /** The site to use now: the saved active site (auto-detected or chosen in settings), ГМЦ by default. */
     fun wantedSite(ctx: Context): String = ctx.getSharedPreferences("navi", Context.MODE_PRIVATE).getString("activeSite", "gmc")!!
@@ -263,8 +261,8 @@ object Core {
     fun reloadRadio(ctx: Context) {
         val m = model ?: return
         val r = RadioMap(); val c = CellMap()
-        r.loadPacked(ctx.assets.open("${m.info.prefix}radio/wifi.json").bufferedReader().readText())
-        runCatching { c.loadPacked(ctx.assets.open("${m.info.prefix}radio/cell.json").bufferedReader().readText()) }
+        r.loadPacked(SitePack.open(ctx, "${m.info.prefix}radio/wifi.json").bufferedReader().readText())
+        runCatching { c.loadPacked(SitePack.open(ctx, "${m.info.prefix}radio/cell.json").bufferedReader().readText()) }
         addImported(ctx, m.info, m.b, r, c)
         m.radio = r; m.cells = c
     }

@@ -75,7 +75,7 @@ class AppScreensTest {
     )
 
     @Before
-    fun skipFirstRunSetup() = FirstRun.markDone(context)
+    fun skipFirstRunSetup() { FirstRun.markDone(context); Terms.accept(context) }
 
     private fun render(
         state: ScheduleUiState,
@@ -558,6 +558,7 @@ class AppScreensTest {
         }
 
         compose.onNodeWithText("Начать").performClick()
+        compose.onNodeWithText("Принять и продолжить").performClick()
         compose.onNodeWithText("ИОП-ИТ-26/1").performClick()
         compose.onNodeWithText("Продолжить").performClick()
         compose.waitForIdle()
@@ -606,6 +607,7 @@ class AppScreensTest {
         }
 
         compose.onNodeWithText("Начать").performClick()
+        compose.onNodeWithText("Принять и продолжить").performClick()
         compose.onNodeWithText("Тьютор").performClick()
         compose.onNodeWithText("Код тьютора").performTextInput("code")
         compose.onNodeWithText("Войти").performClick()

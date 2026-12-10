@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertCountEquals
@@ -58,10 +59,24 @@ class LecturialAppTest {
     @Before
     fun skipFirstRunSetup() {
         FirstRun.markDone(context)
+        Terms.accept(context)
     }
 
     private fun forgetFirstRun() {
         context.getSharedPreferences("first_run", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    @Test
+    fun someoneSetUpBeforeTheAgreementAcceptsItOnce() {
+        context.getSharedPreferences("terms", Context.MODE_PRIVATE).edit().clear().commit()
+        render(ScheduleUiState(availableGroups = listOf("ИОП-ИТ-26/1"), selectedGroup = "ИОП-ИТ-26/1", isStarting = false))
+
+        compose.onNodeWithText("Пользовательское соглашение").assertIsDisplayed()
+        compose.onNodeWithText("Принять и продолжить").assertIsNotEnabled()
+        compose.onNodeWithText("Я прочитал(а) соглашение и принимаю его").performClick()
+        compose.onNodeWithText("Принять и продолжить").performClick()
+        compose.onNodeWithText("Пользовательское соглашение").assertDoesNotExist()
+        assertTrue(Terms.accepted(context))
     }
 
     @Test
@@ -71,7 +86,10 @@ class LecturialAppTest {
 
         compose.onNodeWithText("Начать").assertIsDisplayed()
         compose.onNodeWithText("Начать").performClick()
+        compose.onNodeWithText("Принять и продолжить").performClick()
         compose.onNodeWithText("ИОП-ИТ-26/1").assertIsDisplayed()
+        compose.onNodeWithText("Назад").performClick()
+        compose.onNodeWithText("Принять и продолжить").assertIsDisplayed()
         compose.onNodeWithText("Назад").performClick()
         compose.onNodeWithText("Начать").assertIsDisplayed()
     }
