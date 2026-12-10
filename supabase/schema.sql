@@ -152,6 +152,10 @@ begin
     end if;
     if p_to < p_from or p_to - p_from > 70 then raise exception 'bad range'; end if;
     if p_install is null or length(p_install) not between 8 and 64 then raise exception 'bad install'; end if;
+    if not exists (select 1 from public.tracked_groups where group_name = p_group)
+        and (select count(*) from public.tracked_groups where refreshed_at is null) >= 300 then
+        raise exception 'busy';
+    end if;
     insert into public.tracked_groups (group_name) values (p_group)
         on conflict (group_name) do update set wanted_at = now()
         returning * into g;
@@ -248,3 +252,72 @@ revoke all on function public.refresher_stale_groups(text, int, int, int), publi
 grant execute on function public.refresher_stale_groups(text, int, int, int), public.refresher_overrides(text, text, date, date),
     public.refresher_publish(text, text, timestamptz, jsonb), public.refresher_drop(text, text) to anon;
 revoke all on function lecturial_private.check_refresher(text) from public;
+
+-- Optional, anonymous radio-map contributions. Only the day survives on the server.
+create table if not exists public.radio_contrib (
+    id    bigint generated always as identity primary key,
+    day   date not null default current_date,
+    floor smallint not null,
+    x     real not null,
+    y     real not null,
+    n     int not null,
+    aps   jsonb not null
+);
+create index if not exists radio_contrib_day on public.radio_contrib (day);
+alter table public.radio_contrib enable row level security;
+revoke all on public.radio_contrib from public, anon, authenticated, service_role;
+revoke all on sequence public.radio_contrib_id_seq from public, anon, authenticated, service_role;
+grant select, delete on public.radio_contrib to service_role;
+
+create or replace function public.contribute_radio(p_cells jsonb)
+returns int language plpgsql security definer set search_path = '' as $$
+declare
+    cell jsonb;
+    ap record;
+    f numeric;
+    x numeric;
+    y numeric;
+    n numeric;
+    count_ap int;
+begin
+    if jsonb_typeof(p_cells) is distinct from 'array' then raise exception 'bad cells'; end if;
+    if jsonb_array_length(p_cells) not between 1 and 300 then raise exception 'bad batch size'; end if;
+    for cell in select * from jsonb_array_elements(p_cells) loop
+        if jsonb_typeof(cell) is distinct from 'object'
+            or jsonb_typeof(cell->'f') is distinct from 'number'
+            or jsonb_typeof(cell->'x') is distinct from 'number'
+            or jsonb_typeof(cell->'y') is distinct from 'number'
+            or jsonb_typeof(cell->'n') is distinct from 'number'
+            or jsonb_typeof(cell->'ap') is distinct from 'object' then
+            raise exception 'bad cell';
+        end if;
+        f := (cell->>'f')::numeric;
+        x := (cell->>'x')::numeric;
+        y := (cell->>'y')::numeric;
+        n := (cell->>'n')::numeric;
+        if f not in (1, 2, 3) or x not between 0 and 380 or y not between 20 and 420
+            or n not between 1 and 1000 or n <> trunc(n) then raise exception 'bad cell range'; end if;
+        select count(*) into count_ap from jsonb_object_keys(cell->'ap');
+        if count_ap not between 5 and 60 then raise exception 'bad ap count'; end if;
+        for ap in select * from jsonb_each(cell->'ap') loop
+            if ap.key !~ '^[0-9a-f]{2}(:[0-9a-f]{2}){5}$'
+                or jsonb_typeof(ap.value) is distinct from 'number' then raise exception 'bad ap'; end if;
+            if ap.value::text::numeric not between -100 and -20 then raise exception 'bad rssi'; end if;
+        end loop;
+    end loop;
+    -- Serialize the count and inserts so concurrent requests cannot all pass a stale flood check.
+    lock table public.radio_contrib in share row exclusive mode;
+    if (select count(*) from public.radio_contrib where day = current_date) + jsonb_array_length(p_cells) > 10000 then
+        raise exception 'daily limit';
+    end if;
+    if (select count(*) from public.radio_contrib) >= 100000 then
+        raise exception 'table limit';
+    end if;
+    insert into public.radio_contrib (floor, x, y, n, aps)
+        select (c->>'f')::numeric::smallint, round((c->>'x')::numeric, 1)::real,
+            round((c->>'y')::numeric, 1)::real, (c->>'n')::numeric::int, c->'ap'
+        from jsonb_array_elements(p_cells) c;
+    return jsonb_array_length(p_cells);
+end $$;
+revoke all on function public.contribute_radio(jsonb) from public;
+grant execute on function public.contribute_radio(jsonb) to anon, authenticated;

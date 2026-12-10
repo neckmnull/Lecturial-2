@@ -55,6 +55,7 @@ class NavigatorPack(
     private val secrets = SecretBox("lecturial_navi_pack")
     private val file = File(app.noBackupFilesDir, "navi/pack.bin")
     private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).callTimeout(90, TimeUnit.SECONDS).build()
+    private val checkHttp = http.newBuilder().connectTimeout(3, TimeUnit.SECONDS).callTimeout(5, TimeUnit.SECONDS).build()
     private val mutex = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -66,18 +67,21 @@ class NavigatorPack(
     fun ensure() { scope.launch { load() } }
 
     private suspend fun load() = mutex.withLock {
-        if (SitePack.ready) { _state.value = State.Ready; return@withLock }
+        val due = System.currentTimeMillis() - prefs.getLong("last_check_ms", 0) >= TimeUnit.DAYS.toMillis(1)
+        if (SitePack.ready && !due) { _state.value = State.Ready; return@withLock }
         val cookies = lks.sessionCookies()
         // signed out while the navigator wasn't around: what it left goes now
         if (cookies == null) { file.delete(); prefs.edit().clear().apply(); _state.value = State.NeedLks; return@withLock }
-        _state.value = State.Loading
+        if (!SitePack.ready) _state.value = State.Loading
         _state.value = try {
             val key = prefs.getString(KEY, null)?.let(secrets::decrypt)
             val cached = if (key != null && file.isFile) runCatching { decrypt(file.readBytes(), key) }.getOrNull() else null
-            val zip = cached ?: download(cookies)
+            val zip = if (cached != null) {
+                if (due) updated(cookies) ?: cached else cached
+            } else download(cookies)
             if (zip == null) State.NeedLks
             else {
-                withContext(Dispatchers.Main) { SitePack.install(zip) }
+                if (!SitePack.ready || zip !== cached) withContext(Dispatchers.Main) { SitePack.install(zip) }
                 State.Ready
             }
         } catch (e: IOException) {
@@ -87,6 +91,21 @@ class NavigatorPack(
         } catch (e: org.json.JSONException) {
             State.Failed("Сервер навигатора ответил непонятно")
         }
+    }
+
+    /** A failed check or refresh must not make an offline navigator lose its cached map. */
+    private fun updated(cookies: String): ByteArray? {
+        prefs.edit().putLong("last_check_ms", System.currentTimeMillis()).apply()
+        return runCatching {
+            val url = prefs.getString("url", null) ?: return@runCatching download(cookies)
+            val changed = checkHttp.newCall(Request.Builder().url(url).head().build()).execute().use { r ->
+                if (!r.isSuccessful) return@runCatching null
+                val etag = prefs.getString("etag", null)
+                if (etag != null) r.header("ETag") != etag
+                else r.header("Last-Modified") != prefs.getString("last_modified", null)
+            }
+            if (changed) download(cookies) else null
+        }.getOrNull()
     }
 
     /** The decrypted zip, or null when LKS says the session is over. */
@@ -102,14 +121,20 @@ class NavigatorPack(
             o.getString("url") to o.getString("key")
         }
         if (!url.startsWith("https://")) throw IOException("Неверный адрес карты")
-        val blob = http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+        val (blob, etag, modified) = http.newCall(Request.Builder().url(url).build()).execute().use { r ->
             if (!r.isSuccessful) throw IOException("Карта корпуса не загрузилась (${r.code})")
-            r.body.bytes()
+            Triple(r.body.bytes(), r.header("ETag"), r.header("Last-Modified"))
         }
         val zip = decrypt(blob, key)
+        val sealedKey = secrets.encrypt(key)
         file.parentFile?.mkdirs()
-        File(file.path + ".part").apply { writeBytes(blob); renameTo(file) }
-        prefs.edit().putString(KEY, secrets.encrypt(key)).apply()
+        File(file.path + ".part").apply {
+            writeBytes(blob)
+            if (!renameTo(file)) throw IOException("Не удалось сохранить карту")
+        }
+        prefs.edit().putString(KEY, sealedKey).putString("url", url)
+            .putString("etag", etag).putString("last_modified", if (etag == null) modified else null)
+            .putLong("last_check_ms", System.currentTimeMillis()).apply()
         return zip
     }
 

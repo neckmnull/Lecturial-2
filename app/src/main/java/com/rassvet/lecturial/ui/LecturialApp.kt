@@ -1,5 +1,8 @@
 package com.rassvet.lecturial.ui
 
+import androidx.compose.runtime.collectAsState
+import com.rassvet.lecturial.LecturialApplication
+
 import com.rassvet.lecturial.model.TeacherInfo
 import com.rassvet.lecturial.model.LessonAlertPause
 import androidx.compose.foundation.layout.RowScope
@@ -148,6 +151,8 @@ fun LecturialApp(
 ) {
     var returnToGroups by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
+    val contributions = (context.applicationContext as LecturialApplication).radioContributions
+    val crowdEnabled by contributions.enabled.collectAsState()
     // Decided once the saved group is known: a fresh install walks through the setup, while
     // anyone who already picked a group before the setup existed goes straight in.
     fun needsSetup() = !FirstRun.isDone(context) && state.selectedGroup == null
@@ -323,6 +328,9 @@ fun LecturialApp(
                         openOutlookKey = openOutlookKey,
                         openLesson = openLesson,
                         onOpenLessonConsumed = onOpenLessonConsumed,
+                        crowdAvailable = contributions.available,
+                        crowdEnabled = crowdEnabled,
+                        onCrowdEnabledChanged = { contributions.setEnabled(it) },
                     )
                 }
             }

@@ -42,8 +42,8 @@ android {
         applicationId = "com.rassvet.lecturial2"
         minSdk = 26
         targetSdk = 37
-        versionCode = 50
-        versionName = "1.15.1"
+        versionCode = 51
+        versionName = "1.15.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Application (client) ID of the app registered in Microsoft Entra for the Outlook sync.
@@ -105,6 +105,8 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // the positioning replay benchmark keeps the building grid and two radio maps in memory
+        unitTests.all { it.maxHeapSize = "1536m" }
     }
 
     packaging {

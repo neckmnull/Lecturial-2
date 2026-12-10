@@ -83,7 +83,13 @@ class Positioning(private val ctx: Context, private val onFix: (Fix) -> Unit) {
 
     fun startLive() {
         stop(); val g = gen
-        h.post { if (g != gen) return@post; val e = newEngine(g); live = LiveSource(ctx, e, h, status).also { it.start() }; status.mode = "Wi-Fi + шаги" }
+        h.post {
+            if (g != gen) return@post
+            val e = newEngine(g)
+            e.onSample = { s -> CrowdLearning.sink?.invoke(s) }
+            live = LiveSource(ctx, e, h, status).also { it.start() }
+            status.mode = "Wi-Fi + шаги"
+        }
     }
 
     fun startReplay(file: String, speed: Double) {

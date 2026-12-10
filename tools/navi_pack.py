@@ -41,7 +41,9 @@ def local_secret(name, make):
 
 def pack_zip():
     buf = io.BytesIO()
-    files = [f"{sub}/{name}" for sub in ("map", "radio") for name in sorted(os.listdir(os.path.join(ASSETS, sub)))]
+    # Crowd-learning rollback copies and in-progress atomic writes stay on the owner's machine.
+    files = [f"{sub}/{name}" for sub in ("map", "radio") for name in sorted(os.listdir(os.path.join(ASSETS, sub)))
+             if name != "wifi.json.prev" and not name.startswith(".wifi.json.")]
     # the app reads the zip front to back for each file: the big navigation grids last, so reaching the rest is cheap
     files.sort(key=lambda f: f.endswith(".u16"))
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:

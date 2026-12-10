@@ -53,6 +53,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -195,6 +197,17 @@ internal fun rememberCampusNavigator(enabled: Boolean): CampusNavigatorHolder? {
  */
 @Composable
 internal fun CampusNavigatorLayer(holder: CampusNavigatorHolder, visible: Boolean, ready: Boolean, onLeave: () -> Unit) {
+    val contributions = (LocalContext.current.applicationContext as LecturialApplication).radioContributions
+    val asked by contributions.asked.collectAsState()
+    if (visible && ready && contributions.available && !asked) {
+        AlertDialog(
+            onDismissRequest = { contributions.setEnabled(false) },
+            title = { Text("Помочь навигатору?") },
+            text = { Text("Навигатор учится на поездках: там, где он уверен в месте, телефон запоминает уровни Wi-Fi и раз в день отправляет их без имени, номера телефона и времени. Так карта сигналов становится точнее для всех. Можно выключить в настройках, неотправленное сотрётся.") },
+            confirmButton = { TextButton(onClick = { contributions.setEnabled(true) }) { Text("Помогать") } },
+            dismissButton = { TextButton(onClick = { contributions.setEnabled(false) }) { Text("Не сейчас") } },
+        )
+    }
     // ready: the building data is here (a signed-in LKS account, NavigatorPack); a queued room waits for it
     LaunchedEffect(visible, holder.pendingRoom, ready) { if (visible && ready) holder.open() }
     val screen = holder.screen ?: return

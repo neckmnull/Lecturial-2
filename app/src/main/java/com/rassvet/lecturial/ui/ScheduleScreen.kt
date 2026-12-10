@@ -238,6 +238,9 @@ internal fun ScheduleScreen(
     openOutlookKey: Long = 0L,
     openLesson: OpenLessonRequest? = null,
     onOpenLessonConsumed: (Long) -> Unit = {},
+    crowdAvailable: Boolean = false,
+    crowdEnabled: Boolean = false,
+    onCrowdEnabledChanged: (Boolean) -> Unit = {},
 ) {
     // Saved: rotating the phone recreates the activity, and a plain remember went back to
     // the schedule, even in the middle of a statistics run.
@@ -585,6 +588,9 @@ internal fun ScheduleScreen(
                     )
                     null -> AppSettingsScreen(
                         state = state,
+                        crowdAvailable = crowdAvailable,
+                        crowdEnabled = crowdEnabled,
+                        onCrowdEnabledChanged = onCrowdEnabledChanged,
                         onGroupSelected = onGroupSelected,
                         onTeacherSelected = onTeacherSelected,
                         onSearchModeChanged = onSearchModeChanged,

@@ -93,6 +93,7 @@ class LksRepository(
         forgetWebSession()
         cancel(app)
         _state.value = LksState()
+        app.radioContributions.forget()
         // Behind a running refresh, which would otherwise write the session and the grades back.
         scope.launch {
             mutex.withLock {
@@ -157,6 +158,7 @@ class LksRepository(
         } catch (signedOut: LksSignedOutException) {
             prefs.edit { remove(KEY_COOKIES) }
             _state.update { it.copy(refreshing = false, connected = false, error = signedOut.message) }
+            app.radioContributions.forget()
         } catch (throttled: LksThrottledException) {
             prefs.edit { putLong(KEY_BLOCKED_UNTIL, now + throttled.waitMillis) }
             _state.update { it.copy(refreshing = false, error = throttled.message) }
