@@ -815,6 +815,8 @@ class SupabaseSchemaSecurityAuditTests(unittest.TestCase):
                 "public.refresher_publish",
                 "public.refresher_drop",
                 "public.contribute_radio",
+                "public.tutor_unlock",
+                "public.tutor_active",
             },
         )
 

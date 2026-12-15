@@ -30,5 +30,5 @@
         android:maxLines="2"
         android:text="@string/widget_load_error_hint"
         android:textColor="@color/widget_on_surface_variant"
-        android:textSize="10sp" />
+        android:textSize="11sp" />
 </LinearLayout>

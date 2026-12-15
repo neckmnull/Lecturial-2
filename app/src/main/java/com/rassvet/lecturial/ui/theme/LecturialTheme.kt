@@ -15,6 +15,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -513,11 +514,18 @@ fun dynamicThemePalette(context: Context, isDark: Boolean): ThemePalette? {
 /** Whether the device can colour the app from the wallpaper. */
 val supportsDynamicTheme: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-private fun contrastColor(argb: Int): Color {
-    val red = (argb shr 16) and 0xFF
-    val green = (argb shr 8) and 0xFF
-    val blue = argb and 0xFF
-    return if (red * 299 + green * 587 + blue * 114 > 150_000) Color(0xFF171717) else Color.White
+/** Near-black or white, whichever has the higher WCAG contrast on [argb] (Material asks 4.5:1 for text). */
+internal fun contrastColor(argb: Int): Color {
+    val background = Color(argb)
+    val dark = Color(0xFF171717)
+    return if (contrastRatio(dark, background) >= contrastRatio(Color.White, background)) dark else Color.White
+}
+
+/** The WCAG 2 contrast ratio of two opaque colours, 1 to 21. */
+internal fun contrastRatio(a: Color, b: Color): Float {
+    val la = a.luminance() + 0.05f
+    val lb = b.luminance() + 0.05f
+    return maxOf(la, lb) / minOf(la, lb)
 }
 
 /** The standard Material 3 shape scale: 4, 8, 12, 16 and 28 dp, plus the Expressive steps. */

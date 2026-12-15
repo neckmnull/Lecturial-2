@@ -44,6 +44,11 @@ class RadioContributions(
     val enabled = _enabled.asStateFlow()
     private val _asked = MutableStateFlow(prefs.getBoolean("asked", false))
     val asked = _asked.asStateFlow()
+    /** A second, separate consent: one background scan per in-building pair ([LessonWifi]). */
+    private val _lessons = MutableStateFlow(_enabled.value && prefs.getBoolean("lessons", false))
+    val lessons = _lessons.asStateFlow()
+    private val _lessonsAsked = MutableStateFlow(prefs.getBoolean("lessons_asked", false))
+    val lessonsAsked = _lessonsAsked.asStateFlow()
 
     init {
         synchronized(lock) {
@@ -64,8 +69,23 @@ class RadioContributions(
     fun setEnabled(on: Boolean): Unit = synchronized(lock) {
         _enabled.value = on && available
         _asked.value = true
-        prefs.edit().putBoolean("enabled", _enabled.value).putBoolean("asked", true).apply()
+        if (!_enabled.value) _lessons.value = false
+        prefs.edit().putBoolean("enabled", _enabled.value).putBoolean("asked", true)
+            .putBoolean("lessons", _lessons.value).apply()
         if (_enabled.value) installSink() else forget()
+    }
+
+    fun setLessons(on: Boolean): Unit = synchronized(lock) {
+        _lessons.value = on && _enabled.value
+        _lessonsAsked.value = true
+        prefs.edit().putBoolean("lessons", _lessons.value).putBoolean("lessons_asked", true).apply()
+    }
+
+    /** A scan [LessonWifi] labelled with the pair's room; true when it was kept. */
+    fun addAnchored(sample: RadioSample): Boolean = synchronized(lock) {
+        if (!_lessons.value || !keep(sample)) return false
+        save()
+        true
     }
 
     private fun installSink() {
@@ -76,16 +96,22 @@ class RadioContributions(
 
     private fun add(sample: RadioSample, current: Int) {
         val checkUpload = synchronized(lock) {
-            if (!_enabled.value || !lks.state.value.connected || current != generation || sending != null) return
-            // Reject out-of-bounds fixes and invalid readings before they can poison a whole server batch.
-            if (sample.floor !in 1..3 || sample.x !in 0.0..<380.0 || sample.y !in 20.0..<420.0) return
-            val ap = sample.ap.filterValues { it in -100f..-20f }
-            if (ap.isEmpty()) return
-            cells.add(RadioSample(sample.tNs, sample.floor, sample.x, sample.y, ap))
+            if (current != generation || !keep(sample)) return
             added++
             if (added % 10 == 0) { save(); true } else false
         }
         if (checkUpload) scope.launch { uploadIfDue() }
+    }
+
+    /** Adds [sample] to the cells when sharing is on; the caller holds [lock]. */
+    private fun keep(sample: RadioSample): Boolean {
+        if (!_enabled.value || !lks.state.value.connected || sending != null) return false
+        // Reject out-of-bounds fixes and invalid readings before they can poison a whole server batch.
+        if (sample.floor !in 1..3 || sample.x !in 0.0..<380.0 || sample.y !in 20.0..<420.0) return false
+        val ap = sample.ap.filterValues { it in -100f..-20f }
+        if (ap.isEmpty()) return false
+        cells.add(RadioSample(sample.tNs, sample.floor, sample.x, sample.y, ap))
+        return true
     }
 
     /** Also called synchronously on sign-out, before another positioning callback can keep a scan. */

@@ -322,3 +322,45 @@ begin
 end $$;
 revoke all on function public.contribute_radio(jsonb) from public;
 grant execute on function public.contribute_radio(jsonb) to anon, authenticated;
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Tutors: the app's tutor mode opens with a personal code checked here, not in the APK. Only a salted SHA-256 of
+-- each (random, ~59-bit) code is stored, in the schema the API can't reach. tools/tutor_code.py makes a code and
+-- the insert for it; revoke with  delete from lecturial_private.tutors where id = '<id>';  (the tutor's phone
+-- leaves the mode on its next start). Wrong codes are limited for everyone together: 30 in 10 minutes.
+create table if not exists lecturial_private.tutors (
+    id text primary key check (id ~ '^[a-z0-9_-]{1,32}$'),
+    salt text not null check (salt ~ '^[0-9a-f]{32}$'),
+    code_hash text not null check (code_hash ~ '^[0-9a-f]{64}$'),
+    created_at timestamptz not null default now()
+);
+create table if not exists lecturial_private.tutor_failures (
+    at timestamptz not null default now()
+);
+
+create or replace function public.tutor_unlock(p_code text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+    found text;
+begin
+    if p_code is null or length(p_code) not between 1 and 200 then return null; end if;
+    if (select count(*) from lecturial_private.tutor_failures where at > now() - interval '10 minutes') >= 30 then
+        raise exception 'too many attempts' using errcode = '54000';
+    end if;
+    select t.id into found from lecturial_private.tutors t
+        where t.code_hash = encode(sha256(convert_to(t.salt || p_code, 'UTF8')), 'hex');
+    if found is null then
+        insert into lecturial_private.tutor_failures default values;
+        delete from lecturial_private.tutor_failures where at < now() - interval '1 day';
+    end if;
+    return found;
+end $$;
+
+create or replace function public.tutor_active(p_id text) returns boolean
+language sql stable security definer set search_path = '' as $$
+    select exists (select 1 from lecturial_private.tutors where id = p_id)
+$$;
+
+revoke all on lecturial_private.tutors, lecturial_private.tutor_failures from public, anon, authenticated;
+revoke all on function public.tutor_unlock(text), public.tutor_active(text) from public;
+grant execute on function public.tutor_unlock(text), public.tutor_active(text) to anon, authenticated;

@@ -27,52 +27,6 @@ ANDROID_NAVI_BLOB_B64 = "ZGVmZ2hpamtsbW5vJH69EgybP/9SQjGJrAxKjSOhbSr/CYAGcKgeC04
 ANDROID_NAVI_PLAINTEXT = b"lecturial navi pack test"
 
 # Cross-compatibility fixture from app/src/test/.../TutorAccessTest.kt
-ANDROID_TUTOR_SALT = bytes(range(16))
-ANDROID_TUTOR_CODE = "not-a-real-code-42"
-ANDROID_TUTOR_MASKED_HASH = [
-    105, -66, -124, -107, 45, -15, 42, -101,
-    -117, 113, 77, 108, -118, 22, 12, -67,
-    -38, -73, -88, 7, -13, -105, 84, -93,
-    41, 110, 116, -120, -94, -69, 1, 73,
-]
-ANDROID_TUTOR_MASKED_SALT = [
-    120, 127, -39, -85, -5, -3, 104, 9,
-    21, 92, -77, -28, -50, 66, 58, -69,
-]
-
-TUTOR_ENTRY_RE = re.compile(
-    r'^Tutor\(\s*"(?P<id>[^"]+)",\s*'
-    r'byteArrayOf\((?P<hash>[^)]+)\),\s*'
-    r'byteArrayOf\((?P<salt>[^)]+)\),\s*'
-    r'\),$'
-)
-TUTOR_MASK = hashlib.sha256(b"Lecturial 2 / tutors").digest()
-
-
-def parse_tutor_entry(text: str):
-    match = TUTOR_ENTRY_RE.fullmatch(text.strip())
-    if match is None:
-        raise AssertionError(f"Generated Tutor entry did not match expected Kotlin format:\n{text}")
-    hash_ints = [int(v.strip()) for v in match.group("hash").split(",")]
-    salt_ints = [int(v.strip()) for v in match.group("salt").split(",")]
-    return match.group("id"), hash_ints, salt_ints
-
-
-def signed_kotlin_bytes(values):
-    for v in values:
-        if not (-128 <= v <= 127):
-            raise AssertionError(f"Byte literal out of signed Kotlin Byte range -128..127: {v}")
-    return bytes(v & 0xFF for v in values)
-
-
-def unmask_tutor(hash_ints, salt_ints):
-    masked_hash = signed_kotlin_bytes(hash_ints)
-    masked_salt = signed_kotlin_bytes(salt_ints)
-    raw_hash = bytes(b ^ TUTOR_MASK[i] for i, b in enumerate(masked_hash))
-    raw_salt = bytes(b ^ TUTOR_MASK[16 + i] for i, b in enumerate(masked_salt))
-    return raw_hash, raw_salt
-
-
 class NaviPackEncryptTests(unittest.TestCase):
     def test_encrypt_layout_and_roundtrip(self):
         self.assertEqual(navi_pack.AAD, b"lecturial-navi-pack-v1")
@@ -308,80 +262,45 @@ class NaviPackLocalSecretTests(unittest.TestCase):
 
 
 class TutorCodeTests(unittest.TestCase):
-    def test_entry_format_unmasking_and_kotlin_fixture_cross_compatibility(self):
-        # PBKDF2 test 1 of 3: verifies Kotlin output format, signed byte range, masking, and TutorAccessTest fixture.
-        output = tutor_code.entry("fixture", ANDROID_TUTOR_CODE, ANDROID_TUTOR_SALT)
-        tutor_id, hash_ints, salt_ints = parse_tutor_entry(output)
+    """tools/tutor_code.py must hash exactly as tutor_unlock in supabase/schema.sql: sha256(salt || code) in hex."""
 
-        self.assertEqual(tutor_id, "fixture")
-        self.assertEqual(len(hash_ints), 32)
-        self.assertEqual(len(salt_ints), 16)
-        self.assertTrue(all(-128 <= v <= 127 for v in hash_ints))
-        self.assertTrue(all(-128 <= v <= 127 for v in salt_ints))
-        self.assertEqual(hash_ints, ANDROID_TUTOR_MASKED_HASH)
-        self.assertEqual(salt_ints, ANDROID_TUTOR_MASKED_SALT)
-
-        raw_hash, raw_salt = unmask_tutor(hash_ints, salt_ints)
-        expected_hash = hashlib.pbkdf2_hmac("sha256", ANDROID_TUTOR_CODE.encode("utf-8"), ANDROID_TUTOR_SALT, 210_000, 32)
-        self.assertEqual(raw_salt, ANDROID_TUTOR_SALT)
-        self.assertEqual(raw_hash, expected_hash)
-        # Masking must actually obscure both hash and salt.
-        self.assertNotEqual(signed_kotlin_bytes(hash_ints), raw_hash)
-        self.assertNotEqual(signed_kotlin_bytes(salt_ints), raw_salt)
-
-    def test_entry_strips_surrounding_whitespace(self):
-        # PBKDF2 test 2 of 3: surrounding spaces, tabs, and newlines produce the exact same fixture entry.
-        padded_code = f"  \t {ANDROID_TUTOR_CODE} \r\n "
-        output = tutor_code.entry("fixture", padded_code, ANDROID_TUTOR_SALT)
-        tutor_id, hash_ints, salt_ints = parse_tutor_entry(output)
-
-        self.assertEqual(tutor_id, "fixture")
-        self.assertEqual(hash_ints, ANDROID_TUTOR_MASKED_HASH)
-        self.assertEqual(salt_ints, ANDROID_TUTOR_MASKED_SALT)
-
-    def test_entry_unicode_password_support(self):
-        # PBKDF2 test 3 of 3: Cyrillic, accented Latin, and non-BMP emoji encoded as UTF-8 after stripping.
-        salt = bytes([0x00, 0x01, 0x7F, 0x80, 0x81, 0xFE, 0xFF, 0x10, 0x20, 0x30, 0x90, 0xA0, 0xB0, 0xC0, 0xD0, 0xE0])
-        code = "  пароль-é-2026-🔑\n"
-        output = tutor_code.entry("t_unicode", code, salt)
-        tutor_id, hash_ints, salt_ints = parse_tutor_entry(output)
-
-        self.assertEqual(tutor_id, "t_unicode")
-        self.assertEqual(len(hash_ints), 32)
-        self.assertEqual(len(salt_ints), 16)
-        self.assertTrue(all(-128 <= v <= 127 for v in hash_ints + salt_ints))
-
-        raw_hash, raw_salt = unmask_tutor(hash_ints, salt_ints)
-        expected_hash = hashlib.pbkdf2_hmac("sha256", code.strip().encode("utf-8"), salt, 210_000, 32)
-        self.assertEqual(raw_salt, salt)
-        self.assertEqual(raw_hash, expected_hash)
-
-    def test_signed_byte_boundaries_mask_slice_and_pbkdf2_parameters(self):
-        # Fast deterministic test (mocked PBKDF2) exercising exact signed Byte boundaries: 0, 1, 127, -128, -127, -2, -1.
-        target_masked_hash_unsigned = bytes(
-            [0, 1, 127, 128, 129, 254, 255] + [i * 7 & 0xFF for i in range(25)]
+    def test_insert_hashes_like_the_server_and_upserts(self):
+        salt = "00112233445566778899aabbccddeeff"
+        sql = tutor_code.insert("t2", "abc", salt)
+        digest = hashlib.sha256((salt + "abc").encode("utf-8")).hexdigest()
+        self.assertEqual(
+            sql,
+            "insert into lecturial_private.tutors (id, salt, code_hash) "
+            f"values ('t2', '{salt}', '{digest}') "
+            "on conflict (id) do update set salt = excluded.salt, code_hash = excluded.code_hash;",
         )
-        target_masked_salt_unsigned = bytes(
-            [0, 127, 128, 255, 1, 126, 129, 254, 64, 192, 10, 240, 33, 200, 55, 180]
-        )
-        fake_digest = bytes(b ^ TUTOR_MASK[i] for i, b in enumerate(target_masked_hash_unsigned))
-        crafted_salt = bytes(b ^ TUTOR_MASK[16 + i] for i, b in enumerate(target_masked_salt_unsigned))
+        self.assertNotIn("abc'", sql)
 
-        with patch.object(tutor_code.hashlib, "pbkdf2_hmac", return_value=fake_digest) as pbkdf2:
-            output = tutor_code.entry("t_edge", "  keep inner spaces \t", crafted_salt)
+    def test_codes_are_random_and_unambiguous(self):
+        codes = {tutor_code.new_code() for _ in range(200)}
+        self.assertEqual(len(codes), 200)
+        for code in codes:
+            self.assertEqual(len(code), 12)
+            self.assertTrue(set(code) <= set(tutor_code.ALPHABET))
+            self.assertFalse(set(code) & set("01ilo"))
 
-        pbkdf2.assert_called_once_with("sha256", b"keep inner spaces", crafted_salt, 210_000, 32)
-        tutor_id, hash_ints, salt_ints = parse_tutor_entry(output)
-        self.assertEqual(tutor_id, "t_edge")
-        self.assertEqual(hash_ints[:7], [0, 1, 127, -128, -127, -2, -1])
-        self.assertEqual(salt_ints[:4], [0, 127, -128, -1])
+    def test_rejects_what_could_break_the_sql_or_the_check(self):
+        good_salt = "0" * 32
+        for bad_id in ["", "T1", "t1'; drop table x; --", "a" * 33, "t 1"]:
+            with self.assertRaises(ValueError):
+                tutor_code.insert(bad_id, "abc", good_salt)
+        for bad_salt in ["0" * 31, "0" * 33, "G" * 32, "A" * 32]:
+            with self.assertRaises(ValueError):
+                tutor_code.insert("t1", "abc", bad_salt)
+        for bad_code in ["", " abc", "abc "]:
+            with self.assertRaises(ValueError):
+                tutor_code.insert("t1", bad_code, good_salt)
 
-        raw_hash, raw_salt = unmask_tutor(hash_ints, salt_ints)
-        self.assertEqual(raw_hash, fake_digest)
-        self.assertEqual(raw_salt, crafted_salt)
-        # Confirm salt uses mask[16:32], not mask[0:16].
-        wrong_unmasked_salt = bytes(b ^ TUTOR_MASK[i] for i, b in enumerate(signed_kotlin_bytes(salt_ints)))
-        self.assertNotEqual(wrong_unmasked_salt, crafted_salt)
+    def test_schema_matches_the_tool(self):
+        schema = (Path(__file__).resolve().parent.parent / "supabase" / "schema.sql").read_text(encoding="utf-8")
+        self.assertIn("encode(sha256(convert_to(t.salt || p_code, 'UTF8')), 'hex')", schema)
+        self.assertIn("revoke all on lecturial_private.tutors, lecturial_private.tutor_failures from public, anon, authenticated;", schema)
+        self.assertIn("raise exception 'too many attempts'", schema)
 
 
 if __name__ == "__main__":

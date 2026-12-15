@@ -1375,4 +1375,21 @@ describe("yandex/refresh-schedule/index.js — unit & offensive security", () =>
     await assert.rejects(() => refreshScheduleHandler({}), /bad component name/);
     assert.deepEqual(requestedUrls, ["https://schedule.siriusuniversity.ru/"]);
   });
+
+  it("the long-lived remember-me cookie is never forwarded to LKS (navi-access/index.js)", async (t) => {
+    const sentCookies = [];
+    setupEnvAndFetch(t, { NAVI_URL: TEST_NAVI_URL, NAVI_KEY: TEST_NAVI_KEY }, async (url, init) => {
+      sentCookies.push(init.headers.Cookie);
+      return makeNaviResponse();
+    });
+
+    const ok = await naviAccessHandler({
+      httpMethod: "POST",
+      body: JSON.stringify({ lks: "XSRF-TOKEN=x; remember_web_abc=r; laravel_session=s" }),
+    });
+    assert.equal(ok.statusCode, 200);
+    const onlyRemember = await naviAccessHandler({ httpMethod: "POST", body: JSON.stringify({ lks: "remember_web_abc=r" }) });
+    assert.equal(onlyRemember.statusCode, 400);
+    assert.deepEqual(sentCookies, ["XSRF-TOKEN=x; laravel_session=s"]);
+  });
 });

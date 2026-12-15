@@ -57,8 +57,8 @@ class AppSecurityTest {
         assertFalse("android.permission.VIBRATE" in requested)
         assertFalse("android.permission.WAKE_LOCK" in requested)
         assertFalse("android.permission.READ_EXTERNAL_STORAGE" in requested)
-        // The navigator needs the location only while it is open: never in the background.
-        assertFalse("android.permission.ACCESS_BACKGROUND_LOCATION" in requested)
+        // Declared for the opt-in «во время пар» Wi-Fi scan (LessonWifi); Android grants it only when the user allows it.
+        assertTrue("android.permission.ACCESS_BACKGROUND_LOCATION" in requested)
         assertTrue("android.permission.REQUEST_INSTALL_PACKAGES" in requested)
     }
 

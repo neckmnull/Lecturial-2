@@ -208,6 +208,10 @@ internal fun CampusNavigatorLayer(holder: CampusNavigatorHolder, visible: Boolea
             dismissButton = { TextButton(onClick = { contributions.setEnabled(false) }) { Text("Не сейчас") } },
         )
     }
+    val helping by contributions.enabled.collectAsState()
+    val lessonsAsked by contributions.lessonsAsked.collectAsState()
+    val enableLessons = rememberLessonWifiEnabler()
+    if (visible && ready && asked && helping && !lessonsAsked) LessonWifiPrompt(onAnswer = enableLessons)
     // ready: the building data is here (a signed-in LKS account, NavigatorPack); a queued room waits for it
     LaunchedEffect(visible, holder.pendingRoom, ready) { if (visible && ready) holder.open() }
     val screen = holder.screen ?: return

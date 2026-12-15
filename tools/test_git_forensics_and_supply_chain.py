@@ -158,7 +158,7 @@ class GitForensicsAndSupplyChainTest(unittest.TestCase):
 
         ver_match = re.search(r'versionName\s*=\s*"([^"]+)"', app_gradle)
         self.assertIsNotNone(ver_match)
-        self.assertEqual(ver_match.group(1), "1.15.2")
+        self.assertEqual(ver_match.group(1), "1.15.3")
 
         # docs/SECURITY.md describes the version being built and the limits schema.sql enforces.
         self.assertIn(f"Описана версия {ver_match.group(1)}", sec_doc)

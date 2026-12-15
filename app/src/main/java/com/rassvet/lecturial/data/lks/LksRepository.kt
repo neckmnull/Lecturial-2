@@ -174,6 +174,26 @@ class LksRepository(
     // Not behind the lock: a refresh holds it for the whole load of the cabinet, and the navigator would wait for it.
     internal fun sessionCookies(): String? = cookies()
 
+    /**
+     * What goes to a server that checks the sign-in itself (the navigator's data): the phone renews the session first,
+     * and only the short-lived session cookies leave it, never the «remember me» one that signs in again for months.
+     * Null when the session is over.
+     */
+    internal suspend fun shortSessionCookies(): String? {
+        val client = newClient(cookies() ?: return null)
+        try {
+            client.touch()
+        } catch (signedOut: LksSignedOutException) {
+            return null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            throw java.io.IOException("Личный кабинет не ответил", failure)
+        }
+        prefs.edit { putString(KEY_COOKIES, secrets.encrypt(client.cookieHeader)) }
+        return withoutRemember(client.cookieHeader)
+    }
+
     private fun cookies(): String? = prefs.getString(KEY_COOKIES, null)?.let(secrets::decrypt)?.takeIf { it.isNotBlank() }
 
     // ------------------------------------------------------------------ notifications
@@ -387,3 +407,7 @@ private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList
 private fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else (0 until length()).map { optString(it) }
 
 private fun JSONObject.textOrNull(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
+
+/** The cookie header without Laravel's «remember me» cookies (remember_web_…), which outlive the session by months. */
+internal fun withoutRemember(header: String): String =
+    header.split(';').map { it.trim() }.filter { it.isNotEmpty() && !it.substringBefore('=').trim().startsWith("remember_") }.joinToString("; ")

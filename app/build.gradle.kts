@@ -1,3 +1,4 @@
+import com.android.build.api.artifact.SingleArtifact
 import java.util.Base64
 import java.util.Properties
 
@@ -51,8 +52,8 @@ android {
         applicationId = "com.rassvet.lecturial2"
         minSdk = 26
         targetSdk = 37
-        versionCode = 51
-        versionName = "1.15.2"
+        versionCode = 52
+        versionName = "1.15.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Application (client) ID of the app registered in Microsoft Entra for the Outlook sync.
@@ -137,6 +138,42 @@ tasks.matching { it.name == "mergeReleaseAssets" }.configureEach {
                     "Plain building data must not be packaged in a release build: ${asset.relativeTo(dir)}"
                 }
             }
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        val apkDirectory = variant.artifacts.get(SingleArtifact.APK)
+        val manifest = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
+        val artifactsLoader = variant.artifacts.getBuiltArtifactsLoader()
+        val checker = rootProject.file("tools/check_release_apk.py")
+        val python = providers.gradleProperty("python").getOrElse(
+            if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3",
+        )
+        val checkReleaseApk = tasks.register("checkReleaseApk") {
+            inputs.dir(apkDirectory)
+            inputs.file(manifest)
+            inputs.file(checker)
+            doLast {
+                val apks = artifactsLoader.load(apkDirectory.get())
+                    ?: error("Release APK metadata missing")
+                check(apks.elements.isNotEmpty()) { "Release APK missing" }
+                apks.elements.forEach { apk ->
+                    val result = providers.exec {
+                        commandLine(python, "-I", checker.absolutePath, apk.outputFile,
+                            "--manifest", manifest.get().asFile.absolutePath)
+                        isIgnoreExitValue = true
+                    }
+                    print(result.standardOutput.asText.get())
+                    print(result.standardError.asText.get())
+                    result.result.get().assertNormalExitValue()
+                }
+            }
+        }
+        // Check the packaged result, including files added by libraries.
+        tasks.matching { it.name == "assembleRelease" }.configureEach {
+            finalizedBy(checkReleaseApk)
         }
     }
 }

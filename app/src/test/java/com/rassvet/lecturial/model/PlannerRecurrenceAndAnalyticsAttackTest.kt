@@ -1,7 +1,6 @@
 package com.rassvet.lecturial.model
 
 import java.io.File
-import java.security.MessageDigest
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -22,7 +21,6 @@ import org.junit.Test
  * - [scheduledDeadlineReminders] deduplication & filter hygiene
  * - [LessonAlertPause], [lessonsOutsidePause], [lessonProgress], [scheduledLessonAlarms]
  * - [ScheduleAnalytics] (`upcomingPair`, `pairsWord`, `occupancyStats`, `roomLoads`, `intradayRoomLoad`)
- * - [TutorAccess] deterministic mask reversibility & zero brute-force throttling (`A9-2b`).
  *
  * Pure JVM (JUnit 4, zero Android framework calls).
  */
@@ -324,34 +322,5 @@ class PlannerRecurrenceAndAnalyticsAttackTest {
         // Empty/inverted range returns empty studyDays & weekStartsOf cleanly
         assertTrue(studyDays(mon.plusDays(2)..mon).isEmpty())
         assertTrue(weekStartsOf(mon.plusDays(14)..mon).isEmpty())
-    }
-
-    // ------------------------------------------------------------------ A9-2b: TutorAccess mask reversibility & no rate-limit
-
-    @Test
-    fun tutorAccess_maskIsDeterministicallyRecoverableFromHardcodedSeedAndHasNoRateLimit() {
-        assertTrue(TutorAccess.isActive("t1"))
-        assertFalse(TutorAccess.isActive(TutorAccess.SHARED))
-        assertFalse(TutorAccess.isActive("unknown"))
-
-        // FINDING A9-2b: The XOR mask seed "Lecturial 2 / tutors" is hardcoded (and present in release classes.dex),
-        // so any attacker with the APK or source can extract the exact 16-byte salt & 32-byte PBKDF2-SHA256 digest
-        // for offline cracking, and TutorAccess.check() imposes zero lockout/rate-limit across repeated calls.
-        val mask = MessageDigest.getInstance("SHA-256").digest("Lecturial 2 / tutors".toByteArray())
-        assertEquals(32, mask.size)
-
-        // Verify round-trip masking/unmasking with TutorAccess.check(code, entries) using synthetic entry
-        val testSalt = ByteArray(16) { (it + 1).toByte() }
-        val testHash = TutorAccess.derive("synthetic-tutor-code", testSalt, 210_000)
-        val maskedSalt = ByteArray(16) { (testSalt[it].toInt() xor mask[16 + it].toInt()).toByte() }
-        val maskedHash = ByteArray(32) { (testHash[it].toInt() xor mask[it].toInt()).toByte() }
-        val entries = listOf(TutorAccess.Tutor("t-test", maskedHash, maskedSalt))
-
-        assertEquals("t-test", TutorAccess.check("  synthetic-tutor-code  ", entries))
-        assertNull(TutorAccess.check("", entries))
-        assertNull(TutorAccess.check("wrong-1", entries))
-        assertNull(TutorAccess.check("wrong-2", entries))
-        // Still succeeds immediately after consecutive failed attempts (no rate limit / backoff)
-        assertEquals("t-test", TutorAccess.check("synthetic-tutor-code", entries))
     }
 }

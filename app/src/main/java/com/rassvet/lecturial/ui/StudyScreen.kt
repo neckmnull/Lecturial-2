@@ -1,6 +1,10 @@
 package com.rassvet.lecturial.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -357,7 +361,11 @@ private fun DisciplineCard(stats: LksDisciplineStats, shape: androidx.compose.ui
                     stats.grades.takeLast(MAX_CHIPS).forEach { GradeBadge(it.toString(), gradeColor(it.toDouble())) }
                 }
             }
-            AnimatedVisibility(expanded) {
+            AnimatedVisibility(
+                expanded,
+                enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+            ) {
                 Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     stats.marks.forEach { MarkRow(it) }
                 }

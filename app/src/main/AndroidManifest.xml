@@ -21,6 +21,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <!-- Only with the separate «во время пар» consent: one Wi-Fi scan per in-building pair (LessonWifi). -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
 
     <application
         android:name=".LecturialApplication"
@@ -98,6 +100,11 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the active lesson countdown and progress notification current" />
         </service>
+
+        <service
+            android:name=".data.navigator.LessonWifiJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <receiver
             android:name=".notify.LessonAlertReceiver"

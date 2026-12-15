@@ -19,7 +19,8 @@ data class WidgetDisplayOptions(
     val verticalPaddingDp: Int = 6,
     val itemSpacingDp: Int = 3,
     val titleTextSizeSp: Int = 12,
-    val secondaryTextSizeSp: Int = 9,
+    // 11 sp is Material's smallest label size (labelSmall).
+    val secondaryTextSizeSp: Int = 11,
     val fontStyleId: String = WidgetFontStyles.defaultId,
     val letterSpacingPercent: Int = 0,
     val titleMaxLines: Int = 2,
@@ -102,7 +103,7 @@ data class WidgetLook(
 
         /**
          * The app's card settings scaled down to a home screen widget: the app's regular
-         * look (16/14 sp text, regular spacing) becomes the widget's regular 12/9 sp look.
+         * look (16/14 sp text, regular spacing) becomes the widget's regular 12/11 sp look.
          */
         fun fromApp(app: AppDisplayOptions): WidgetLook = WidgetLook(
             lectureStripeColor = app.lectureStripeColor,
@@ -116,7 +117,7 @@ data class WidgetLook(
             fontStyleId = app.fontStyleId,
             letterSpacingPercent = app.letterSpacingPercent.coerceIn(-5, 10),
             titleTextSizeSp = (app.titleTextSizeSp * 0.75f).roundToInt().coerceIn(9, 18),
-            secondaryTextSizeSp = (app.secondaryTextSizeSp * 0.65f).roundToInt().coerceIn(7, 14),
+            secondaryTextSizeSp = (app.secondaryTextSizeSp * 0.8f).roundToInt().coerceIn(9, 14),
             outerPaddingDp = (app.outerPaddingDp * 0.4f).roundToInt().coerceIn(0, 24),
             horizontalPaddingDp = app.horizontalPaddingDp.coerceIn(0, 24),
             verticalPaddingDp = (2 + app.itemSpacingDp / 5f + app.verticalPaddingDp / 2f).roundToInt().coerceIn(0, 16),

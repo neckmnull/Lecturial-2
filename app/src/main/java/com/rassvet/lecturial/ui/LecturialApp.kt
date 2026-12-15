@@ -5,7 +5,6 @@ import com.rassvet.lecturial.LecturialApplication
 
 import com.rassvet.lecturial.model.TeacherInfo
 import com.rassvet.lecturial.model.LessonAlertPause
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.animation.core.spring
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.CheckCircle
@@ -35,6 +34,10 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -338,6 +341,11 @@ fun LecturialApp(
     }
 }
 
+/**
+ * The main destinations: an M3 navigation bar at the bottom of a phone, a navigation rail
+ * at the side when [rail] (tablets, landscape). At most five, as Material asks: study
+ * (students) and statistics (staff) never show together.
+ */
 @Composable
 internal fun LecturialBottomBar(
     selectedSection: MainSection,
@@ -350,77 +358,61 @@ internal fun LecturialBottomBar(
     showStudy: Boolean = false,
     onNavigator: () -> Unit = {},
     showNavigator: Boolean = false,
+    rail: Boolean = false,
 ) {
-    NavigationBar(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("bottom-navigation"),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-    ) {
-        BottomBarItem(
-            selected = selectedSection == MainSection.Schedule,
-            onClick = onHome,
-            selectedIcon = Icons.Filled.DateRange,
-            icon = Icons.Outlined.DateRange,
-            label = "Расписание",
-        )
-        if (showStudy) {
-            BottomBarItem(
-                selected = selectedSection == MainSection.Study,
-                onClick = onStudy,
-                selectedIcon = Icons.Filled.Star,
-                icon = Icons.Outlined.Star,
-                label = "Учёба",
-            )
+    val destinations = listOfNotNull(
+        NavDestination(MainSection.Schedule, "Расписание", Icons.Filled.DateRange, Icons.Outlined.DateRange, onHome),
+        NavDestination(MainSection.Study, "Учёба", Icons.Filled.Star, Icons.Outlined.Star, onStudy).takeIf { showStudy },
+        NavDestination(MainSection.Plans, "Планы", Icons.Filled.CheckCircle, Icons.Outlined.CheckCircle, onPlans),
+        NavDestination(MainSection.Statistics, "Статистика", StatisticsIconFilled, StatisticsIconOutlined, onStatistics)
+            .takeIf { showStatistics },
+        NavDestination(MainSection.Navigator, "Навигатор", Icons.Filled.Place, Icons.Outlined.Place, onNavigator)
+            .takeIf { showNavigator },
+        NavDestination(MainSection.Settings, "Настройки", Icons.Filled.Settings, Icons.Outlined.Settings, onSettings),
+    )
+    if (rail) {
+        NavigationRail(
+            modifier = Modifier.fillMaxHeight().testTag("bottom-navigation"),
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) {
+            Spacer(Modifier.weight(1f))
+            destinations.forEach { item ->
+                val selected = selectedSection == item.section
+                NavigationRailItem(
+                    selected = selected,
+                    onClick = item.onClick,
+                    icon = { Icon(if (selected) item.selectedIcon else item.icon, contentDescription = null) },
+                    label = { Text(item.label) },
+                )
+            }
+            Spacer(Modifier.weight(1f))
         }
-        BottomBarItem(
-            selected = selectedSection == MainSection.Plans,
-            onClick = onPlans,
-            selectedIcon = Icons.Filled.CheckCircle,
-            icon = Icons.Outlined.CheckCircle,
-            label = "Планы",
-        )
-        if (showStatistics) {
-            BottomBarItem(
-                selected = selectedSection == MainSection.Statistics,
-                onClick = onStatistics,
-                selectedIcon = StatisticsIconFilled,
-                icon = StatisticsIconOutlined,
-                label = "Статистика",
-            )
+    } else {
+        NavigationBar(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("bottom-navigation"),
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) {
+            destinations.forEach { item ->
+                val selected = selectedSection == item.section
+                NavigationBarItem(
+                    selected = selected,
+                    onClick = item.onClick,
+                    icon = { Icon(if (selected) item.selectedIcon else item.icon, contentDescription = null) },
+                    label = { Text(item.label) },
+                )
+            }
         }
-        if (showNavigator) {
-            BottomBarItem(
-                selected = selectedSection == MainSection.Navigator,
-                onClick = onNavigator,
-                selectedIcon = Icons.Filled.Place,
-                icon = Icons.Outlined.Place,
-                label = "Навигатор",
-            )
-        }
-        BottomBarItem(
-            selected = selectedSection == MainSection.Settings,
-            onClick = onSettings,
-            selectedIcon = Icons.Filled.Settings,
-            icon = Icons.Outlined.Settings,
-            label = "Настройки",
-        )
     }
 }
 
-@Composable
-private fun RowScope.BottomBarItem(
-    selected: Boolean,
-    onClick: () -> Unit,
-    selectedIcon: ImageVector,
-    icon: ImageVector,
-    label: String,
-) {
-    NavigationBarItem(
-        selected = selected,
-        onClick = onClick,
-        icon = { Icon(if (selected) selectedIcon else icon, contentDescription = null) },
-        label = { Text(label) },
-    )
-}
+private class NavDestination(
+    val section: MainSection,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val icon: ImageVector,
+    val onClick: () -> Unit,
+)

@@ -1,9 +1,7 @@
 package com.rassvet.lecturial.data.outlook
 
-import com.rassvet.lecturial.model.TutorAccess
 import java.io.IOException
 import java.net.URLDecoder
-import java.security.MessageDigest
 import java.security.SecureRandom
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
@@ -12,7 +10,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.json.JSONException
 import org.junit.After
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -22,7 +19,7 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * Security tests for OAuth 2.0 PKCE ([Pkce], [MicrosoftAuth]) and PBKDF2 tutor access ([TutorAccess]).
+ * Security tests for OAuth 2.0 PKCE ([Pkce], [MicrosoftAuth]).
  */
 class AuthAndTutorSecurityTest {
     private lateinit var server: MockWebServer
@@ -357,97 +354,6 @@ class AuthAndTutorSecurityTest {
         assertTrue(failure?.cause is IOException)
     }
 
-    // --- TutorAccess PBKDF2-HMAC-SHA256 security ---
-
-    @Test
-    fun `TutorAccess XOR masking matches SHA-256 of Lecturial 2 tutors domain string`() {
-        val mask = MessageDigest.getInstance("SHA-256").digest("Lecturial 2 / tutors".toByteArray(Charsets.UTF_8))
-        assertEquals(32, mask.size)
-
-        val unmaskedSalt = ByteArray(MASKED_SECRET_SALT.size) { i ->
-            (MASKED_SECRET_SALT[i].toInt() xor mask[16 + i].toInt()).toByte()
-        }
-        val unmaskedHash = ByteArray(MASKED_SECRET_HASH.size) { i ->
-            (MASKED_SECRET_HASH[i].toInt() xor mask[i].toInt()).toByte()
-        }
-
-        assertArrayEquals("Salt must be masked with mask bytes 16..31", TEST_SALT, unmaskedSalt)
-        assertEquals("Hash must be masked with mask bytes 0..31", EXPECTED_SECRET_HASH_HEX, unmaskedHash.toHex())
-        assertFalse("Masked salt must not equal raw salt", MASKED_SECRET_SALT.contentEquals(TEST_SALT))
-        assertFalse("Masked hash must not equal raw hash", MASKED_SECRET_HASH.contentEquals(unmaskedHash))
-    }
-
-    @Test
-    fun `TutorAccess derive matches PBKDF2-HMAC-SHA256 vectors and separates UTF-8, NUL, and salt`() {
-        val rfc7914 = TutorAccess.derive("passwd", "salt".toByteArray(Charsets.UTF_8), 1)
-        assertEquals(32, rfc7914.size)
-        assertEquals("55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc", rfc7914.toHex())
-
-        val secret = TutorAccess.derive("secret", TEST_SALT, 1)
-        val unicode = TutorAccess.derive("секрет", TEST_SALT, 1)
-        val empty = TutorAccess.derive("", TEST_SALT, 1)
-        val nulOnly = TutorAccess.derive("\u0000", TEST_SALT, 1)
-        val interiorNul = TutorAccess.derive("sec\u0000ret", TEST_SALT, 1)
-        val trailingNulPayload = TutorAccess.derive("secret\u0000x", TEST_SALT, 1)
-        val differentSalt = TutorAccess.derive("secret", ByteArray(16) { (0x20 + it).toByte() }, 1)
-
-        assertEquals("3559e7d78221a5f3cb2c5526b369e472083a8847cef957893f4d04826fa0da21", unicode.toHex())
-        assertEquals("6964738d6192de01d18236318e6b6c175b5cdadbb9a1f113daa1bb3e5496a3a9", empty.toHex())
-        assertFalse(secret.contentEquals(unicode))
-        assertFalse(secret.contentEquals(empty))
-        assertFalse(secret.contentEquals(nulOnly))
-        assertFalse("Interior NUL must not match secret", secret.contentEquals(interiorNul))
-        assertFalse("NUL-terminated payload must not truncate to secret", secret.contentEquals(trailingNulPayload))
-        assertFalse("Different salts must yield different keys", secret.contentEquals(differentSalt))
-    }
-
-    @Test
-    fun `TutorAccess check verifies masked PBKDF2 entry and trims surrounding whitespace`() {
-        val entries = listOf(secretTutorFixture())
-
-        assertEquals("t-sec", TutorAccess.check("secret", entries))
-        assertEquals("t-sec", TutorAccess.check("  secret  ", entries))
-        assertNull(TutorAccess.check("secret", emptyList()))
-    }
-
-    @Test
-    fun `TutorAccess check trims Unicode NBSP consistently with Python strip`() {
-        // EMPIRICAL CHARACTERIZATION (v1.15.2 untouched engine): TutorAccess.kt:42 calls Kotlin's
-        // CharSequence.trim() (Character.isWhitespace || Character.isSpaceChar, unlike Java String.trim()),
-        // so surrounding NBSP (U+00A0) is stripped, matching tools/tutor_code.py's Python str.strip().
-        val entries = listOf(secretTutorFixture())
-
-        assertEquals("t-sec", TutorAccess.check("\u00a0secret\u00a0", entries))
-    }
-
-    @Test
-    fun `TutorAccess check rejects wrong, empty, NUL-byte, and Unicode non-ASCII codes`() {
-        val entries = listOf(secretTutorFixture())
-
-        assertNull("Wrong code must be rejected", TutorAccess.check("wrong-secret", entries))
-        assertNull("Empty string must be rejected", TutorAccess.check("", entries))
-        // Note: in RFC 2104 HMAC-SHA256, keys < 64 bytes are zero-padded, so a trailing bare NUL equals the key;
-        // "secret\u0000x" verifies NUL is handled safely without C-style string truncation back to "secret".
-        assertNull("NUL-byte payload must be rejected", TutorAccess.check("secret\u0000x", entries))
-        assertNull("Unicode non-ASCII code must be rejected", TutorAccess.check("секрет-код", entries))
-    }
-
-    @Test
-    fun `TutorAccess isActive keeps listed tutor active and permanently revokes shared and unknown IDs`() {
-        assertEquals("shared", TutorAccess.SHARED)
-        assertFalse("Old shared tutor code must remain permanently revoked", TutorAccess.isActive(TutorAccess.SHARED))
-        assertTrue("Active tutor entry 't1' must be recognized", TutorAccess.isActive("t1"))
-        assertFalse("Unknown tutor ID must not be active", TutorAccess.isActive("nonexistent"))
-        assertFalse("Empty tutor ID must not be active", TutorAccess.isActive(""))
-        assertFalse("Whitespace-padded tutor ID must not match", TutorAccess.isActive(" t1 "))
-    }
-
-    private fun secretTutorFixture() = TutorAccess.Tutor(
-        id = "t-sec",
-        maskedHash = MASKED_SECRET_HASH.copyOf(),
-        maskedSalt = MASKED_SECRET_SALT.copyOf(),
-    )
-
     private fun parseFormBody(raw: String): Map<String, List<String>> {
         if (raw.isEmpty()) return emptyMap()
         val result = linkedMapOf<String, MutableList<String>>()
@@ -460,7 +366,6 @@ class AuthAndTutorSecurityTest {
         return result
     }
 
-    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
     private companion object {
         val BASE64URL_43 = Regex("^[A-Za-z0-9_-]{43}$")
@@ -474,21 +379,6 @@ class AuthAndTutorSecurityTest {
             "code_challenge",
             "code_challenge_method",
             "prompt",
-        )
-
-        // Independent PBKDF2-HMAC-SHA256("secret", salt=0x10..0x1f, iterations=210_000, dkLen=32)
-        // masked with SHA-256("Lecturial 2 / tutors") (hash XOR mask[0..31], salt XOR mask[16..31]).
-        val TEST_SALT = ByteArray(16) { (0x10 + it).toByte() }
-        const val EXPECTED_SECRET_HASH_HEX = "7357dfc7868cce04c94c5fdf3e80c12ecb31c1772db6d718ac640e66df8e8a81"
-        val MASKED_SECRET_HASH = byteArrayOf(
-            -120, -94, -72, -30, -41, 42, -102, 34,
-            -100, 98, -90, -55, 1, 67, 72, -101,
-            -77, 79, 26, -33, -46, 78, -71, 22,
-            -79, 49, -73, -119, 29, -63, -66, 53,
-        )
-        val MASKED_SECRET_SALT = byteArrayOf(
-            104, 111, -55, -69, -21, -19, 120, 25,
-            5, 76, -93, -12, -34, 82, 42, -85,
         )
     }
 }

@@ -1,60 +1,70 @@
 package com.rassvet.lecturial.model
 
+import java.io.IOException
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
+/** The tutor code is checked by the server (tutor_unlock / tutor_active in supabase/schema.sql), not in the APK. */
 class TutorAccessTest {
-    @Test
-    fun `the key is derived as RFC 7914 specifies`() {
-        // PBKDF2-HMAC-SHA256, P = "passwd", S = "salt", c = 1: the first 32 bytes of the RFC's vector.
-        val derived = TutorAccess.derive("passwd", "salt".toByteArray(), 1)
-
-        assertEquals(
-            "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc",
-            derived.joinToString("") { "%02x".format(it) },
-        )
+    private fun withServer(vararg answers: Pair<Int, String>, block: suspend (url: String, server: MockWebServer) -> Unit) {
+        val server = MockWebServer()
+        answers.forEach { (code, body) -> server.enqueue(MockResponse.Builder().code(code).body(body).build()) }
+        server.start()
+        try {
+            runBlocking { block(server.url("/").toString(), server) }
+        } finally {
+            server.close()
+        }
     }
 
     @Test
-    fun `a wrong code doesn't open the tutor mode`() {
-        assertNull(TutorAccess.check(""))
-        assertNull(TutorAccess.check("tutor"))
-        assertNull(TutorAccess.check("IT-specialty2026"))
-    }
+    fun `a right code gives the tutor id, a wrong one null, and only the trimmed code is sent`() =
+        withServer(200 to "\"t2\"", 200 to "null") { url, server ->
+            assertEquals("t2", TutorAccess.check("  abc  ", url, "anon-key"))
+            val request = server.takeRequest()
+            assertEquals("/rest/v1/rpc/tutor_unlock", request.url.encodedPath)
+            assertEquals("anon-key", request.headers["apikey"])
+            assertEquals("{\"p_code\":\"abc\"}", request.body?.utf8())
+            assertNull(TutorAccess.check("wrong", url, "anon-key"))
+        }
 
     @Test
-    fun `an entry from tools tutor_code py opens with its code and names its tutor`() {
-        // Made by tools/tutor_code.py for a throwaway code, salt 00…0f: the script and the app agree.
-        val fixture = TutorAccess.Tutor(
-            "fixture",
-            byteArrayOf(105, -66, -124, -107, 45, -15, 42, -101, -117, 113, 77, 108, -118, 22, 12, -67, -38, -73, -88, 7, -13, -105, 84, -93, 41, 110, 116, -120, -94, -69, 1, 73),
-            byteArrayOf(120, 127, -39, -85, -5, -3, 104, 9, 21, 92, -77, -28, -50, 66, 58, -69),
-        )
-
-        assertEquals("fixture", TutorAccess.check("not-a-real-code-42", listOf(fixture)))
-        assertEquals("Spaces around it don't matter", "fixture", TutorAccess.check("  not-a-real-code-42 ", listOf(fixture)))
-        assertNull(TutorAccess.check("not-a-real-code-43", listOf(fixture)))
-    }
-
-    @Test
-    fun `only listed tutors stay tutors, the old shared code is gone`() {
-        assertTrue(TutorAccess.isActive("t1"))
-        assertFalse(TutorAccess.isActive(TutorAccess.SHARED))
-        assertFalse(TutorAccess.isActive("removed-tutor"))
-    }
+    fun `too many wrong codes and a server failure are told apart from a wrong code`() =
+        withServer(
+            400 to "{\"code\":\"54000\",\"message\":\"too many attempts\"}",
+            503 to "",
+        ) { url, _ ->
+            for (expected in listOf("Слишком много попыток", "Сервер ответил 503")) {
+                try {
+                    TutorAccess.check("abc", url, "k")
+                    fail("expected IOException")
+                } catch (e: IOException) {
+                    assertTrue(e.message, e.message!!.startsWith(expected))
+                }
+            }
+        }
 
     @Test
-    fun `the real code opens it`() {
-        // The code itself is never in the repository: pass it as LECTURIAL_TUTOR_CODE to check.
-        val code = System.getenv("LECTURIAL_TUTOR_CODE")
-        assumeTrue(!code.isNullOrBlank())
+    fun `the server decides who stays a tutor, and offline the mode stays`() =
+        withServer(200 to "true", 200 to "false", 500 to "") { url, server ->
+            assertEquals(true, TutorAccess.isActive("t1", url, "k"))
+            assertEquals("{\"p_id\":\"t1\"}", server.takeRequest().body?.utf8())
+            assertEquals(false, TutorAccess.isActive(TutorAccess.SHARED, url, "k"))
+            assertNull(TutorAccess.isActive("t1", url, "k"))
+            assertNull("no server in this build", TutorAccess.isActive("t1", "", ""))
+        }
 
-        assertNotNull(TutorAccess.check(code!!))
-        assertNotNull("Spaces around it don't matter", TutorAccess.check("  $code  "))
+    @Test
+    fun `no tutor codes or hashes are left in the app`() {
+        val source = java.io.File("src/main/java/com/rassvet/lecturial/model/TutorAccess.kt").readText()
+        assertFalse(source.contains("byteArrayOf("))
+        assertFalse(source.contains("PBKDF2"))
     }
 }

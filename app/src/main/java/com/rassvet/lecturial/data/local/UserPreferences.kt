@@ -243,7 +243,7 @@ class UserPreferences(private val context: Context) {
             verticalPaddingDp = (preferences[verticalPaddingKey] ?: 6).coerceIn(0, 16),
             itemSpacingDp = (preferences[itemSpacingKey] ?: 3).coerceIn(0, 12),
             titleTextSizeSp = (preferences[titleTextSizeKey] ?: 12).coerceIn(9, 18),
-            secondaryTextSizeSp = (preferences[secondaryTextSizeKey] ?: 9).coerceIn(7, 14),
+            secondaryTextSizeSp = (preferences[secondaryTextSizeKey] ?: WidgetDisplayOptions().secondaryTextSizeSp).coerceIn(7, 14),
             fontStyleId = preferences[fontStyleKey]
                 ?.takeIf(WidgetFontStyles::isSupported)
                 ?: WidgetFontStyles.defaultId,

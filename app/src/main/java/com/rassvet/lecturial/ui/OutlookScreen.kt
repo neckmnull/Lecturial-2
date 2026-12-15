@@ -1,6 +1,5 @@
 package com.rassvet.lecturial.ui
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,7 +19,6 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -28,8 +26,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.rassvet.lecturial.LecturialApplication
 import java.time.Instant
@@ -104,10 +100,10 @@ private fun SignedInSettings(
 
     Text("Что отправлять", style = MaterialTheme.typography.titleMedium)
     val settings = state.settings
-    SyncSwitch("Пары", "Все пары загруженных недель: аудитория, преподаватель, тип занятия", settings.lessons) {
+    WidgetSettingSwitch("Пары", "Все пары загруженных недель: аудитория, преподаватель, тип занятия", settings.lessons) {
         outlook.updateSettings(settings.copy(lessons = it))
     }
-    SyncSwitch("Планы", "Задачи, дедлайны и события из «Планов» с их датой и временем", settings.plans) {
+    WidgetSettingSwitch("Планы", "Задачи, дедлайны и события из «Планов» с их датой и временем", settings.plans) {
         outlook.updateSettings(settings.copy(plans = it))
     }
     PresetChoice(
@@ -138,21 +134,6 @@ private fun SignedInSettings(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-}
-
-@Composable
-private fun SyncSwitch(title: String, description: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "$title: ${if (checked) "включено" else "выключено"}" },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
 }
 
 private fun syncStatus(state: com.rassvet.lecturial.data.outlook.OutlookState): String = when {

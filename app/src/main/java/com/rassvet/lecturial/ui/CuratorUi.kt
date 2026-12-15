@@ -8,6 +8,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -300,22 +302,21 @@ private fun CuratorDialog(account: CuratorAccount, onDismiss: () -> Unit) {
                         else "Группы: ${signedIn.groups.sorted().joinToString(", ")}. Откройте расписание группы и нажмите на пару, чтобы её изменить.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    if (signedIn.groups.isNotEmpty()) OutlinedButton(onClick = { adding = true }, enabled = !busy) { Text("Добавить пару") }
+                    // Sign-out lives in the content: an M3 dialog keeps at most two actions.
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (signedIn.groups.isNotEmpty()) OutlinedButton(onClick = { adding = true }, enabled = !busy) { Text("Добавить пару") }
+                        TextButton(onClick = { account.signOut() }, enabled = !busy) { Text("Выйти") }
+                    }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             }
         },
         confirmButton = {
-            if (busy) CircularProgressIndicator()
+            if (busy) CircularProgressIndicator(Modifier.semantics { contentDescription = "Подождите" })
             else if (signedIn == null) TextButton(onClick = { run { account.signIn(email, password); password = "" } }, enabled = email.isNotBlank() && password.isNotEmpty()) { Text("Войти") }
             else TextButton(onClick = { run { account.refreshGroups() } }) { Text("Обновить группы") }
         },
-        dismissButton = {
-            Row {
-                if (signedIn != null) TextButton(onClick = { account.signOut() }, enabled = !busy) { Text("Выйти") }
-                TextButton(onClick = onDismiss, enabled = !busy) { Text("Закрыть") }
-            }
-        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Закрыть") } },
     )
 }
 
@@ -364,7 +365,7 @@ private fun AddPairDialog(account: CuratorAccount, groups: List<String>, onDismi
             confirmButton = { TextButton(onClick = { picking = true }) { Text("Выбрать день") } },
             dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
         )
-        busy -> AlertDialog(onDismissRequest = {}, title = { Text("Новая пара") }, text = { CircularProgressIndicator() }, confirmButton = {})
+        busy -> AlertDialog(onDismissRequest = {}, title = { Text("Новая пара") }, text = { CircularProgressIndicator(Modifier.semantics { contentDescription = "Сохраняем пару" }) }, confirmButton = {})
         else -> PairDialog("Новая пара · $group, ${day.format(addDayFormatter)}", PairChange(), onDismiss = onDismiss) { pair ->
             busy = true
             scope.launch {
@@ -410,7 +411,7 @@ internal fun CuratorLessonActions(lesson: ScheduleRow.Lesson, date: LocalDate, e
                 Text("Вернуть как было")
             }
         }
-        if (busy) CircularProgressIndicator()
+        if (busy) CircularProgressIndicator(Modifier.semantics { contentDescription = "Подождите" })
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
     }
     if (editing) PairDialog("Изменить пару", current, onDismiss = { editing = false }) { new ->
@@ -433,43 +434,47 @@ internal fun CuratorLessonActions(lesson: ScheduleRow.Lesson, date: LocalDate, e
 /** A pair's fields; times are checked (ЧЧ:ММ) and a new pair needs its subject and end. */
 @Composable
 private fun PairDialog(title: String, initial: PairChange, onDismiss: () -> Unit, onSave: (PairChange) -> Unit) {
-    var start by remember { mutableStateOf(initial.startTime.orEmpty()) }
-    var end by remember { mutableStateOf(initial.endTime.orEmpty()) }
-    var discipline by remember { mutableStateOf(initial.discipline.orEmpty()) }
-    var room by remember { mutableStateOf(initial.classroom.orEmpty()) }
-    var teachers by remember { mutableStateOf(initial.teachers.orEmpty().joinToString(", ")) }
-    var comment by remember { mutableStateOf(initial.comment.orEmpty()) }
+    val fields = remember(initial) {
+        listOf(
+            initial.startTime.orEmpty(), initial.endTime.orEmpty(), initial.discipline.orEmpty(),
+            initial.classroom.orEmpty(), initial.teachers.orEmpty().joinToString(", "), initial.comment.orEmpty(),
+        )
+    }
+    // Saveable: a theme, font size or language change recreates the screen and must not wipe the form.
+    var start by rememberSaveable(initial) { mutableStateOf(fields[0]) }
+    var end by rememberSaveable(initial) { mutableStateOf(fields[1]) }
+    var discipline by rememberSaveable(initial) { mutableStateOf(fields[2]) }
+    var room by rememberSaveable(initial) { mutableStateOf(fields[3]) }
+    var teachers by rememberSaveable(initial) { mutableStateOf(fields[4]) }
+    var comment by rememberSaveable(initial) { mutableStateOf(fields[5]) }
     val startOk = normalizeTime(start) != null
     val endOk = normalizeTime(end) != null
     val valid = startOk && endOk && discipline.isNotBlank()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(start, { start = it }, label = { Text("Начало") }, placeholder = { Text("9:00") }, isError = !startOk, singleLine = true, modifier = Modifier.weight(1f),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(end, { end = it }, label = { Text("Конец") }, placeholder = { Text("10:20") }, isError = !endOk, singleLine = true, modifier = Modifier.weight(1f),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                }
-                OutlinedTextField(discipline, { discipline = it }, label = { Text("Предмет") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(room, { room = it }, label = { Text("Аудитория") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(teachers, { teachers = it }, label = { Text("Преподаватели через запятую") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(comment, { comment = it }, label = { Text("Комментарий") }, modifier = Modifier.fillMaxWidth())
-            }
+    FullScreenFormDialog(
+        title = title,
+        confirmLabel = "Сохранить",
+        confirmEnabled = valid,
+        dirty = listOf(start, end, discipline, room, teachers, comment) != fields,
+        onDismiss = onDismiss,
+        onConfirm = {
+            onSave(PairChange(
+                startTime = normalizeTime(start), endTime = normalizeTime(end), discipline = discipline.trim(),
+                classroom = room.trim().ifEmpty { null }, teachers = splitTeachers(teachers).ifEmpty { null },
+                comment = comment.trim().ifEmpty { null },
+            ))
         },
-        confirmButton = {
-            TextButton(enabled = valid, onClick = {
-                onSave(PairChange(
-                    startTime = normalizeTime(start), endTime = normalizeTime(end), discipline = discipline.trim(),
-                    classroom = room.trim().ifEmpty { null }, teachers = splitTeachers(teachers).ifEmpty { null },
-                    comment = comment.trim().ifEmpty { null },
-                ))
-            }) { Text("Сохранить") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
-    )
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(start, { start = it }, label = { Text("Начало") }, placeholder = { Text("9:00") }, isError = !startOk, singleLine = true, modifier = Modifier.weight(1f),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            OutlinedTextField(end, { end = it }, label = { Text("Конец") }, placeholder = { Text("10:20") }, isError = !endOk, singleLine = true, modifier = Modifier.weight(1f),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+        }
+        OutlinedTextField(discipline, { discipline = it }, label = { Text("Предмет") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(room, { room = it }, label = { Text("Аудитория") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(teachers, { teachers = it }, label = { Text("Преподаватели через запятую") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(comment, { comment = it }, label = { Text("Комментарий") }, modifier = Modifier.fillMaxWidth())
+    }
 }
 
 /** «9:05», «09.05», «905» or «0905» as «09:05» (the number keyboard has no colon); null for anything else. */

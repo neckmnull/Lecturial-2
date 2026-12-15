@@ -64,6 +64,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -120,7 +124,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -433,12 +439,36 @@ internal fun ScheduleScreen(
     BackHandler(enabled = mainSection == MainSection.Navigator && (!navigatorSettled || campusNavigator?.screen == null)) {
         openSection(MainSection.Schedule)
     }
-    Column(modifier = Modifier.fillMaxSize()) {
+    // Material navigation by window width: a bottom bar on phones, a side rail from 600 dp (tablets, landscape).
+    val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 600.dp
+    val navigationBar: @Composable (Boolean) -> Unit = { rail ->
+        LecturialBottomBar(
+            selectedSection = mainSection,
+            onHome = {
+                settingsSection = null
+                openSection(MainSection.Schedule)
+            },
+            onPlans = { openSection(MainSection.Plans) },
+            onStatistics = { openSection(MainSection.Statistics) },
+            showStatistics = state.isStaff,
+            onSettings = { openSection(MainSection.Settings) },
+            onStudy = { openSection(MainSection.Study) },
+            showStudy = !state.isStaff,
+            onNavigator = { openSection(MainSection.Navigator) },
+            showNavigator = campusNavigator != null,
+            rail = rail,
+        )
+    }
+    Row(modifier = Modifier.fillMaxSize()) {
+    if (wide) navigationBar(true)
+    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .statusBarsPadding()
+                // With the rail nothing sits below the content to keep it off the system navigation bar.
+                .then(if (wide) Modifier.navigationBarsPadding() else Modifier)
                 .clipToBounds()
                 .swipeThrough(if (tabSwipe) tabs else emptyList(), mainSection, animateSelection = false) { openSection(it) },
         ) {
@@ -446,7 +476,12 @@ internal fun ScheduleScreen(
                 CampusNavigatorLayer(navigator, visible = navigatorSettled, ready = packReady, onLeave = { mainSection = MainSection.Schedule })
             }
             navigation.AnimatedContent(
-                modifier = Modifier.fillMaxSize(),
+                // On tablets and in landscape the screens keep a readable width instead of stretching.
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .widthIn(max = ReadableContentWidth)
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter),
                 transitionSpec = {
                     if (initialState.first != targetState.first) {
                         val direction = if (targetState.first.ordinal >= initialState.first.ordinal) 1 else -1
@@ -657,6 +692,10 @@ internal fun ScheduleScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        // Pull-to-refresh is a gesture only; TalkBack gets it as an action.
+                        .semantics {
+                            customActions = listOf(CustomAccessibilityAction("Обновить расписание") { onRefresh(); true })
+                        }
                         // Days are swiped in the other layout, so groups go by swipe only in the feed.
                         .tutorGroupSwipe(
                             groups = if (state.isTutor && state.appDisplayOptions.scheduleLayout == ScheduleLayout.Feed) state.tutorGroups else emptyList(),
@@ -693,21 +732,8 @@ internal fun ScheduleScreen(
             }
             }
         }
-        LecturialBottomBar(
-            selectedSection = mainSection,
-            onHome = {
-                settingsSection = null
-                openSection(MainSection.Schedule)
-            },
-            onPlans = { openSection(MainSection.Plans) },
-            onStatistics = { openSection(MainSection.Statistics) },
-            showStatistics = state.isStaff,
-            onSettings = { openSection(MainSection.Settings) },
-            onStudy = { openSection(MainSection.Study) },
-            showStudy = !state.isStaff,
-            onNavigator = { openSection(MainSection.Navigator) },
-            showNavigator = campusNavigator != null,
-        )
+        if (!wide) navigationBar(false)
+    }
     }
 }
 
@@ -1391,7 +1417,7 @@ private fun StudyPlanTimelineItem(
             .alpha(if (plan.isCompleted) 0.58f else 1f)
             .clip(RoundedCornerShape(options.tileCornerRadiusDp.dp))
             .background(MaterialTheme.colorScheme.surface.copy(alpha = options.tileOpacityPercent / 100f))
-            .clickable(onClick = onEdit)
+            .clickable(onClickLabel = "Изменить план", role = Role.Button, onClick = onEdit)
             .drawBehind {
                 if (!options.showStripe) return@drawBehind
                 val thickness = 3.dp.toPx()

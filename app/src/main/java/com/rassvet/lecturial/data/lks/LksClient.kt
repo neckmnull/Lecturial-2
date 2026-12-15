@@ -58,6 +58,9 @@ class LksClient(
         )
     }
 
+    /** Opens the dashboard once, which renews the session; [LksSignedOutException] when it is over. */
+    suspend fun touch() = withContext(Dispatchers.IO) { page("/dashboard"); Unit }
+
     private fun journal(): List<LksMark> {
         val data = componentData(page("/journal/list"), "journal-list") ?: return emptyList()
         return data.optJSONObject("grades")?.let(::parseLksJournal).orEmpty()

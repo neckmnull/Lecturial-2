@@ -2,12 +2,12 @@
 
 ## Repository package
 
-The source tree includes Gradle Wrapper, README, architecture and design documentation, contribution guidelines, GitHub templates, Apache License 2.0, and the Manrope license.
+The source tree includes Gradle Wrapper, README, architecture and design documentation, contribution guidelines, GitHub templates, the project license (all rights reserved), and the third-party licenses in `licenses/`.
 
 ## Before public distribution
 
 1. Verify the right to redistribute `onboarding_sirius_logo.png`. No evidence of permission is bundled with this repository; obtain permission or replace it with original artwork. See [third-party notices](THIRD_PARTY_NOTICES.md).
-2. Confirm that Apache License 2.0 is the intended license. It permits commercial use and closed-source derivatives subject to its terms.
+2. The project is all rights reserved (see `LICENSE`): copying or distributing the code needs the author's permission. Versions published before 14 December 2026 stay under Apache License 2.0.
 3. Make sure you own or have permission to distribute all submitted code. The attribution notice uses the neutral name `Lecturial 2 contributors`; update README and NOTICE if a specific person or organization should be named.
 4. Review staged files before every release. `.gitignore` does not remove secrets that have already been tracked.
 
@@ -48,6 +48,12 @@ Do not change the Lecturial 2 package ID again after its first store publication
 
 1. Update `versionCode` and `versionName` in `app/build.gradle.kts` and the version shown in README.
 2. Run the relevant checks and build APK/AAB artifacts with the long-term release key. Verify an in-place upgrade over the previous release without deleting app data.
+   `:app:assembleRelease` автоматически запускает `checkReleaseApk`: подпись v2/v3 одним release-сертификатом,
+   отсутствие данных здания, секретов и файлов подписи, безопасные флаги манифеста и разрешённые компоненты.
+   Ошибка проверки останавливает сборку. Нужны Python 3 и `apksigner` в последней установленной версии
+   build-tools из `ANDROID_HOME` или `ANDROID_SDK_ROOT`; путь к Python можно задать через `-Ppython=`.
+   Сборку запускайте с `--no-configuration-cache`. При первом запуске проверьте библиотечные записи
+   итогового манифеста; новые разрешения и экспортируемые компоненты добавляйте в allowlist только после проверки.
 3. Create a version tag such as `v1.4.4` only after confirming the corresponding build.
 4. Create a GitHub Release with English notes and attach exactly one signed `.apk` for direct installation. Use a descriptive name such as `Lecturial-2-v1.6.1.apk`. The updater selects the first trusted `.apk` asset returned by GitHub, so multiple APK assets make selection ambiguous. AAB files are intended for stores, not direct installation.
 5. Never attach the keystore, passwords, or local configuration. Review transitive dependency licenses before binary distribution.
@@ -66,6 +72,32 @@ The full updater contract, state model, security boundaries, and troubleshooting
 [UPDATER.md](UPDATER.md). Build commands are listed in [CONTRIBUTING.md](../CONTRIBUTING.md). Preparing
 the repository does not by itself verify UI behavior, notifications, widgets, or installation on
 a physical device.
+
+## Проверка зависимостей
+
+`gradle/verification-metadata.xml` закрепляет SHA-256 зависимостей и плагинов, включая метаданные:
+это защищает от подмены файла в репозитории или кэше. Исключены только IDE-загрузки `*-sources.jar`
+и `*-javadoc.jar`. Пока `<components/>` пуст, обычная сборка не пройдёт проверку зависимостей.
+Перед первой сборкой сопровождающий генерирует суммы из доверенных загрузок:
+
+```bash
+./gradlew --write-verification-metadata sha256 :app:assembleRelease :app:testDebugUnitTest :navigator:testDebugUnitTest :app:lintDebug :app:lintRelease
+```
+
+После изменения версии зависимости заново выполните эту команду, прочитайте diff
+`gradle/verification-metadata.xml` и закоммитьте его вместе с изменением версии.
+При запуске добавьте `--no-configuration-cache`, как и при обычной сборке release.
+Генерация фиксирует полученные файлы, поэтому сама по себе не доказывает, что они безопасны.
+
+Проверку APK можно запустить отдельно:
+
+```bash
+python -I tools/check_release_apk.py path/to/release.apk --apksigner path/to/apksigner --manifest path/to/merged/AndroidManifest.xml
+```
+
+Gradle передаёт итоговый текстовый манифест release через AGP Artifacts API. Без `--manifest`
+ручной запуск пишет `manifest: not checked`; бинарный манифест из APK не разбирается.
+Тесты без Android SDK: `python -I tools/test_check_release_apk.py`.
 
 ## Required updates
 

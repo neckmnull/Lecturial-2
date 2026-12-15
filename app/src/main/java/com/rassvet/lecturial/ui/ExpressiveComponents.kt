@@ -6,6 +6,18 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -320,6 +332,68 @@ internal fun SettingsPage(
         }
     }
 }
+
+/**
+ * An M3 full-screen dialog for a form: close on the left, the title, the confirming text
+ * button on the right, the fields scrolling below. While [dirty], closing (the cross, Back)
+ * asks before throwing the input away; a tap outside can't close it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun FullScreenFormDialog(
+    title: String,
+    confirmLabel: String,
+    confirmEnabled: Boolean,
+    dirty: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val close = { if (dirty) confirmDiscard = true else onDismiss() }
+    Dialog(
+        onDismissRequest = close,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+                TopAppBar(
+                    title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    navigationIcon = {
+                        IconButton(onClick = close) { Icon(Icons.Rounded.Close, contentDescription = "Закрыть") }
+                    },
+                    actions = { TextButton(onClick = onConfirm, enabled = confirmEnabled) { Text(confirmLabel) } },
+                    windowInsets = WindowInsets(0),
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                )
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    Column(
+                        // Lines stay readable on tablets and in landscape.
+                        modifier = Modifier
+                            .widthIn(max = ReadableContentWidth)
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        content = content,
+                    )
+                }
+            }
+        }
+    }
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text("Не сохранять изменения?") },
+            text = { Text("Всё, что вы ввели, пропадёт.") },
+            confirmButton = { TextButton(onClick = { confirmDiscard = false; onDismiss() }) { Text("Не сохранять") } },
+            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Продолжить") } },
+        )
+    }
+}
+
+/** The widest a column of text gets: about 75 characters of body text. */
+internal val ReadableContentWidth = 640.dp
 
 /**
  * Fades the content out towards the top edge, by up to [ScrollFade] once [scrolled] pixels

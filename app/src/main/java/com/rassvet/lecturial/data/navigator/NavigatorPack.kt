@@ -67,19 +67,24 @@ class NavigatorPack(
     /** Makes the data ready when the user may have it (the navigator tab asks when it is shown). */
     fun ensure() { scope.launch { load() } }
 
+    /** The pack as it already lies on the phone, decrypted in memory; no network (work in the background). */
+    internal fun cachedZip(): ByteArray? = runCatching {
+        val key = prefs.getString(KEY, null)?.let(secrets::decrypt) ?: return null
+        if (lks.sessionCookies() == null || !file.isFile) null else decrypt(file.readBytes(), key)
+    }.getOrNull()
+
     private suspend fun load() = mutex.withLock {
         val due = System.currentTimeMillis() - prefs.getLong("last_check_ms", 0) >= TimeUnit.DAYS.toMillis(1)
         if (SitePack.ready && !due) { _state.value = State.Ready; return@withLock }
-        val cookies = lks.sessionCookies()
         // signed out while the navigator wasn't around: what it left goes now
-        if (cookies == null) { file.delete(); prefs.edit().clear().apply(); _state.value = State.NeedLks; return@withLock }
+        if (lks.sessionCookies() == null) { file.delete(); prefs.edit().clear().apply(); _state.value = State.NeedLks; return@withLock }
         if (!SitePack.ready) _state.value = State.Loading
         _state.value = try {
             val key = prefs.getString(KEY, null)?.let(secrets::decrypt)
             val cached = if (key != null && file.isFile) runCatching { decrypt(file.readBytes(), key) }.getOrNull() else null
             val zip = if (cached != null) {
-                if (due) updated(cookies) ?: cached else cached
-            } else download(cookies)
+                if (due) updated() ?: cached else cached
+            } else download()
             if (zip == null) State.NeedLks
             else {
                 if (!SitePack.ready || zip !== cached) withContext(Dispatchers.Main) { SitePack.install(zip) }
@@ -95,23 +100,24 @@ class NavigatorPack(
     }
 
     /** A failed check or refresh must not make an offline navigator lose its cached map. */
-    private fun updated(cookies: String): ByteArray? {
+    private suspend fun updated(): ByteArray? {
         prefs.edit().putLong("last_check_ms", System.currentTimeMillis()).apply()
         return runCatching {
-            val url = prefs.getString("url", null) ?: return@runCatching download(cookies)
+            val url = prefs.getString("url", null) ?: return@runCatching download()
             val changed = checkHttp.newCall(Request.Builder().url(url).head().build()).execute().use { r ->
                 if (!r.isSuccessful) return@runCatching null
                 val etag = prefs.getString("etag", null)
                 if (etag != null) r.header("ETag") != etag
                 else r.header("Last-Modified") != prefs.getString("last_modified", null)
             }
-            if (changed) download(cookies) else null
+            if (changed) download() else null
         }.getOrNull()
     }
 
     /** The decrypted zip, or null when LKS says the session is over. */
-    private fun download(cookies: String): ByteArray? {
+    private suspend fun download(): ByteArray? {
         if (accessUrl.isEmpty()) throw IOException("Навигатор пока недоступен в этой сборке")
+        val cookies = lks.shortSessionCookies() ?: return null
         val ask = Request.Builder().url(accessUrl)
             .post(JSONObject().put("lks", cookies).toString().toRequestBody("application/json".toMediaType()))
             .build()

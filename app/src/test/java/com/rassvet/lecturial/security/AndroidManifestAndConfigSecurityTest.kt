@@ -373,8 +373,15 @@ class AndroidManifestAndConfigSecurityTest {
         val allPerms = (appManifest.elementsByTag("uses-permission") + naviManifest.elementsByTag("uses-permission"))
         val permNames = allPerms.map { it.androidAttr("name") }.toSet()
 
+        // Background location only in the app, for the separate «во время пар» consent (LessonWifi): never the navigator's own.
+        assertFalse(
+            naviManifest.elementsByTag("uses-permission").any { it.androidAttr("name") == "android.permission.ACCESS_BACKGROUND_LOCATION" },
+        )
+        val lessonJob = appManifest.elementsByTag("service").single { it.androidAttr("name") == ".data.navigator.LessonWifiJob" }
+        assertEquals("false", lessonJob.androidAttr("exported"))
+        assertEquals("android.permission.BIND_JOB_SERVICE", lessonJob.androidAttr("permission"))
+
         val forbiddenPerms = setOf(
-            "android.permission.ACCESS_BACKGROUND_LOCATION",
             "android.permission.READ_EXTERNAL_STORAGE",
             "android.permission.WRITE_EXTERNAL_STORAGE",
             "android.permission.MANAGE_EXTERNAL_STORAGE",

@@ -1,36 +1,47 @@
-"""Makes a tutor's entry for TutorAccess.kt from a personal code; the code itself stays out of the repository.
+"""Adds a tutor on the server (Supabase): makes a random personal code and the line for the SQL editor.
 
-    python tools/tutor_code.py t1
-    (asks for the code without echoing it, then prints the Kotlin entry to paste into TutorAccess.tutors)
+    python -I tools/tutor_code.py t2
 
-The id (t1, t2, …) is what the tutor's phone remembers: removing the entry in a release closes their tutor mode.
-Mirrors TutorAccess.check: PBKDF2-HMAC-SHA256, 210 000 iterations, random 16-byte salt, both masked with
-SHA-256("Lecturial 2 / tutors").
+Prints the code (give it to the tutor; it is not saved anywhere) and an insert to run in the Supabase SQL editor.
+Only a salted SHA-256 of the code reaches the server, where tutor_unlock (supabase/schema.sql) checks codes; the APK
+holds neither. Running it again for the same id gives that tutor a new code; the old one stops working.
+
+Close a tutor's mode (their phone leaves it on its next start):
+    delete from lecturial_private.tutors where id = 't2';
 """
-import getpass
 import hashlib
-import os
+import re
+import secrets
 import sys
 
+# No 0/o and 1/l/i, so the code survives being read out or retyped; 12 of 31 letters are about 59 bits.
+ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
+CODE_LENGTH = 12
 
-def entry(tutor_id: str, code: str, salt: bytes) -> str:
-    if len(salt) != 16:
-        raise ValueError("salt must be 16 bytes")
-    mask = hashlib.sha256("Lecturial 2 / tutors".encode()).digest()
-    digest = hashlib.pbkdf2_hmac("sha256", code.strip().encode("utf-8"), salt, 210_000, 32)
-    masked_hash = bytes(b ^ mask[i] for i, b in enumerate(digest))
-    masked_salt = bytes(b ^ mask[16 + i] for i, b in enumerate(salt))
 
-    def kotlin(data: bytes) -> str:
-        return "byteArrayOf(" + ", ".join(str(b - 256 if b > 127 else b) for b in data) + ")"
+def new_code() -> str:
+    return "".join(secrets.choice(ALPHABET) for _ in range(CODE_LENGTH))
 
-    return f'Tutor(\n    "{tutor_id}",\n    {kotlin(masked_hash)},\n    {kotlin(masked_salt)},\n),'
+
+def insert(tutor_id: str, code: str, salt: str) -> str:
+    """The SQL for one tutor; mirrors tutor_unlock: sha256(salt || code), both as text, the salt 16 bytes in hex."""
+    if not re.fullmatch(r"[a-z0-9_-]{1,32}", tutor_id):
+        raise ValueError("tutor id: 1-32 of a-z, 0-9, _ and -")
+    if not re.fullmatch(r"[0-9a-f]{32}", salt):
+        raise ValueError("salt must be 16 bytes in lowercase hex")
+    if not code or code != code.strip():
+        raise ValueError("code must be non-empty without surrounding spaces")
+    digest = hashlib.sha256((salt + code).encode("utf-8")).hexdigest()
+    return (
+        "insert into lecturial_private.tutors (id, salt, code_hash) "
+        f"values ('{tutor_id}', '{salt}', '{digest}') "
+        "on conflict (id) do update set salt = excluded.salt, code_hash = excluded.code_hash;"
+    )
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or not sys.argv[1].strip():
-        sys.exit("usage: python tools/tutor_code.py <tutor id, e.g. t1>")
-    code = getpass.getpass("Personal tutor code: ").strip()
-    if len(code) < 8:
-        sys.exit("Use at least 8 characters.")
-    print(entry(sys.argv[1].strip(), code, os.urandom(16)))
+    if len(sys.argv) != 2:
+        sys.exit("usage: python -I tools/tutor_code.py <tutor id, e.g. t2>")
+    code = new_code()
+    sql = insert(sys.argv[1].strip(), code, secrets.token_hex(16))
+    print(f"Code for the tutor (shown once, not saved): {code}\n\nRun in the Supabase SQL editor:\n{sql}")

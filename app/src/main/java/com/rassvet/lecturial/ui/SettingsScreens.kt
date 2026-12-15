@@ -233,6 +233,9 @@ internal fun AppSettingsScreen(
         val scope = rememberCoroutineScope()
         val navigatorBeta by preferences.navigatorBeta.collectAsState(initial = false)
         val bleShare by preferences.bleShare.collectAsState(initial = false)
+        val contributions = (context.applicationContext as? LecturialApplication)?.radioContributions
+        val crowdLessons by (contributions?.lessons ?: remember { kotlinx.coroutines.flow.MutableStateFlow(false) }).collectAsState()
+        val enableLessons = rememberLessonWifiEnabler()
         // On only once Android allowed it; refused, the switch stays off.
         val blePermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
             if (granted.values.all { it }) scope.launch { preferences.setBleShare(true) }
@@ -269,6 +272,15 @@ internal fun AppSettingsScreen(
                     checked = crowdEnabled,
                     shape = shape,
                     onChanged = onCrowdEnabledChanged,
+                )
+            }
+            if (crowdAvailable && CampusNavigator.isAvailable && crowdEnabled && contributions != null) item { shape ->
+                ChoiceRow(
+                    title = "Помогать и во время пар",
+                    subtitle = LESSON_WIFI_TEXT,
+                    checked = crowdLessons,
+                    shape = shape,
+                    onChanged = enableLessons,
                 )
             }
         }

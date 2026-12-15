@@ -19,7 +19,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
@@ -164,13 +163,13 @@ private fun TeacherChoiceCard(title: String, selected: Boolean, onClick: () -> U
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.97f else 1f,
-        tween(durationMillis = 100), label = "teacher-scale")
+        MaterialTheme.motionScheme.fastSpatialSpec(), label = "teacher-scale")
     val color by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-        tween(durationMillis = 140), label = "teacher-color")
+        MaterialTheme.motionScheme.fastEffectsSpec(), label = "teacher-color")
     Surface(onClick = onClick, interactionSource = interaction,
         modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }
-            .semantics { this.selected = selected },
+            .semantics { this.selected = selected; role = Role.RadioButton },
         shape = MaterialTheme.shapes.medium, color = color,
     ) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -580,15 +579,20 @@ private fun ScheduleSearchModeButtons(
 private fun TutorCodeDialog(onUnlock: suspend (String) -> Boolean, onDismiss: () -> Unit) {
     var code by remember { mutableStateOf("") }
     var checking by remember { mutableStateOf(false) }
-    var wrong by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     fun submit() {
         if (checking || code.isBlank()) return
         checking = true
         scope.launch {
-            val accepted = onUnlock(code)
+            val accepted = try {
+                onUnlock(code).also { if (!it) error = "Код не подошёл" }
+            } catch (e: java.io.IOException) {
+                error = e.message ?: "Нет связи с сервером"
+                false
+            }
             checking = false
-            if (accepted) onDismiss() else wrong = true
+            if (accepted) onDismiss()
         }
     }
     AlertDialog(
@@ -603,13 +607,13 @@ private fun TutorCodeDialog(onUnlock: suspend (String) -> Boolean, onDismiss: ()
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = code,
-                    onValueChange = { code = it; wrong = false },
+                    onValueChange = { code = it; error = null },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Код тьютора") },
                     singleLine = true,
                     enabled = !checking,
-                    isError = wrong,
-                    supportingText = if (wrong) ({ Text("Код не подошёл") }) else null,
+                    isError = error != null,
+                    supportingText = error?.let { { Text(it) } },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submit() }),

@@ -60,7 +60,7 @@
                     android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
                     android:textColor="@color/widget_on_surface_variant"
-                    android:textSize="9sp" />
+                    android:textSize="11sp" />
 
                 <TextView
                     android:id="@+id/widget_item_title"
@@ -79,7 +79,7 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:textColor="@color/widget_on_surface_variant"
-                    android:textSize="9sp" />
+                    android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
     </RelativeLayout>

@@ -1,12 +1,12 @@
 <div align="center">
   <img src="./artwork/readme-header.svg" width="100%" alt="Lecturial 2 — расписание «Сириуса», оценки из личного кабинета и план дня" />
 
-<a href="https://github.com/neckmnull/Lecturial-2/releases/latest"><img src="https://img.shields.io/github/v/release/neckmnull/Lecturial-2?style=flat-square&amp;label=%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F&amp;labelColor=11141A&amp;color=345EBC" alt="Версия" /></a> <img src="https://img.shields.io/badge/Android-8.0%2B-345EBC?style=flat-square&amp;labelColor=11141A" alt="Android 8.0+" /> <a href="./LICENSE"><img src="https://img.shields.io/badge/лицензия-Apache%202.0-345EBC?style=flat-square&amp;labelColor=11141A" alt="Лицензия Apache 2.0" /></a>
+<a href="https://github.com/neckmnull/Lecturial-2/releases/latest"><img src="https://img.shields.io/github/v/release/neckmnull/Lecturial-2?style=flat-square&amp;label=%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F&amp;labelColor=11141A&amp;color=345EBC" alt="Версия" /></a> <img src="https://img.shields.io/badge/Android-8.0%2B-345EBC?style=flat-square&amp;labelColor=11141A" alt="Android 8.0+" /> <a href="./LICENSE"><img src="https://img.shields.io/badge/лицензия-все%20права%20защищены-345EBC?style=flat-square&amp;labelColor=11141A" alt="Все права защищены" /></a>
 
 **Неофициальное приложение с расписанием Университета «Сириус» для Android.**<br />
 Работает без интернета, показывает оценки из личного кабинета и само раскладывает домашку по свободному времени.
 
-<a href="https://github.com/neckmnull/Lecturial-2/releases/download/v1.15.2/Lecturial-2-v1.15.2.apk"><img src="https://img.shields.io/badge/Скачать_APK-v1.15.2-345EBC?style=for-the-badge&amp;logo=android&amp;logoColor=11141A&amp;labelColor=EEF1F7" alt="Скачать Lecturial 2 v1.15.2" /></a>
+<a href="https://github.com/neckmnull/Lecturial-2/releases/download/v1.15.3/Lecturial-2-v1.15.3.apk"><img src="https://img.shields.io/badge/Скачать_APK-v1.15.3-345EBC?style=for-the-badge&amp;logo=android&amp;logoColor=11141A&amp;labelColor=EEF1F7" alt="Скачать Lecturial 2 v1.15.3" /></a>
 <a href="https://t.me/lecturial_2"><img src="https://img.shields.io/badge/Telegram--канал-11141A?style=for-the-badge&amp;logo=telegram&amp;logoColor=8AABFF" alt="Telegram-канал @lecturial_2" /></a>
 
 <sub><a href="./README.en.md">English version</a></sub>
@@ -45,7 +45,7 @@
 
 ## Установка
 
-1. Скачай [`Lecturial-2-v1.15.2.apk`](https://github.com/neckmnull/Lecturial-2/releases/download/v1.15.2/Lecturial-2-v1.15.2.apk). Если приложение уже стоит, обнови его прямо в нём: **Настройки → О приложении → Обновления**.
+1. Скачай [`Lecturial-2-v1.15.3.apk`](https://github.com/neckmnull/Lecturial-2/releases/download/v1.15.3/Lecturial-2-v1.15.3.apk). Если приложение уже стоит, обнови его прямо в нём: **Настройки → О приложении → Обновления**.
 2. Если Android спросит, разреши установку из браузера или файлового менеджера.
 3. Открой APK и установи. При первом запуске приложение поможет выбрать группу и всё настроить.
 
@@ -53,7 +53,7 @@
 <summary>Как проверить, что APK настоящий</summary>
 
 ```text
-SHA-256  9437a29da32ad1cc106912803eb8e7acd1515e74918d7e887e981057b371528c
+SHA-256  1c23905d2337c129cff2a80a18d25f9d12b08a82fb2963087aad79350be3b5af
 Пакет    com.rassvet.lecturial2
 ```
 
@@ -105,7 +105,7 @@ cd Lecturial-2
 
 <div align="center">
 <sub>
-Код и документация — под лицензией <a href="./LICENSE">Apache 2.0</a>, шрифт Manrope — SIL OFL 1.1,
+Код и документация — <a href="./LICENSE">все права защищены</a>: копировать код можно только с разрешения автора. Шрифт Manrope — SIL OFL 1.1,
 сторонние материалы — в <a href="./docs/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.<br />
 <a href="https://t.me/lecturial_2">Telegram</a> · <a href="https://github.com/neckmnull">@neckmnull</a>
 </sub>

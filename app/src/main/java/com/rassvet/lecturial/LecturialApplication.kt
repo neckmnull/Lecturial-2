@@ -88,6 +88,7 @@ class LecturialApplication : Application() {
         super.onCreate()
         val contributions = radioContributions
         scope.launch { contributions.uploadIfDue() }
+        com.rassvet.lecturial.data.navigator.LessonWifi.schedule(this)
         TodayScheduleWidget.updateAll(this)
         LessonAlerts.sync(this)
         DeadlineAlerts.sync(this)

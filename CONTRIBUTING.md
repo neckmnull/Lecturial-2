@@ -72,4 +72,4 @@ the PNGs land in the debug app's `cache/readme/`. Add `-e readmeDemo true` and
 
 ## License
 
-Make sure you have the right to distribute every submitted change. Contributions are accepted under Apache License 2.0 according to the project license. Third-party materials must include their source and license information.
+Make sure you have the right to distribute every submitted change. The project is not open source (see [LICENSE](./LICENSE)): by submitting a change you agree that the author may use, change and distribute it as part of the project under the project's terms. Third-party materials must include their source and license information.

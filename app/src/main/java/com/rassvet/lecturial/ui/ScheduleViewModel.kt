@@ -24,8 +24,6 @@ import com.rassvet.lecturial.model.DeadlineReminder
 import com.rassvet.lecturial.model.AppUpdateState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import com.rassvet.lecturial.model.TutorAccess
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -161,10 +159,8 @@ class ScheduleViewModel(
         viewModelScope.launch {
             val group = preferences.selectedGroup.first()
             val targetName = preferences.selectedTargetName.first()
-            // A tutor whose code was dropped in this release is a tutor no more: the groups and their watch go.
-            val tutorActive = TutorAccess.isActive(preferences.tutorId.first() ?: TutorAccess.SHARED)
-            if (!tutorActive && preferences.tutorGroups.first().isNotEmpty()) preferences.setTutorGroups(null)
-            val tutorGroups = preferences.tutorGroups.first().takeIf { tutorActive && group in it }.orEmpty()
+            // The server is asked below whether the tutor still is one; the start doesn't wait for the network.
+            val tutorGroups = preferences.tutorGroups.first().takeIf { group in it }.orEmpty()
             val savedTeacher = if (group == null) null else preferences.languageTeacher(group).first()
             val stripeColors = preferences.widgetStripeColors.first()
             val displayOptions = preferences.widgetDisplayOptions.first()
@@ -278,15 +274,23 @@ class ScheduleViewModel(
                 lastUpdatedMillis = null,
             )
         }
+        viewModelScope.launch {
+            // A tutor the server no longer lists (or a phone from the old shared code) is a tutor no more:
+            // the groups and their watch go. Offline the mode stays until the server can be asked.
+            if (preferences.tutorGroups.first().isEmpty()) return@launch
+            if (TutorAccess.isActive(preferences.tutorId.first() ?: TutorAccess.SHARED) != false) return@launch
+            preferences.setTutorGroups(null)
+            _state.update { it.copy(tutorGroups = emptyList(), tutorUnlocked = false, tutorSearch = false) }
+        }
         loadCurrentWeek()
     }
 
     fun selectTeacher(teacher: TeacherInfo) =
         openWithoutLanguageStep(ScheduleTarget.teacherKey(teacher.id), teacher.name, tutorGroups = emptyList())
 
-    /** Checks the tutor code off the main thread; a right one switches the role picker to «Тьютор». */
+    /** Asks the server about the tutor code; a right one switches the role picker to «Тьютор». IOException: not asked. */
     suspend fun unlockTutor(code: String): Boolean {
-        val tutor = withContext(Dispatchers.Default) { TutorAccess.check(code) } ?: return false
+        val tutor = TutorAccess.check(code) ?: return false
         preferences.setTutorId(tutor)
         _state.update { it.copy(tutorUnlocked = true) }
         setTutorSearch()

@@ -207,11 +207,13 @@ internal fun ToggleableChip(
         },
         trailingIcon = onRemove?.let { remove ->
             {
+                // The whole right end of the chip, full height: the chip can't grow to 48 dp, so the
+                // cross takes as much of it as it can (40 × 32 dp instead of a 24 dp circle).
                 Box(
                     Modifier
-                        .size(24.dp)
+                        .size(width = 40.dp, height = InputChipDefaults.Height)
                         .clip(CircleShape)
-                        .clickable(onClick = remove),
+                        .clickable(role = Role.Button, onClick = remove),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Rounded.Close, contentDescription = "Убрать $fullLabel", Modifier.size(InputChipDefaults.IconSize))

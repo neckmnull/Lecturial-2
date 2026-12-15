@@ -2,7 +2,7 @@
 //
 // The building data (rooms, passages, Wi-Fi radio map) is not in git and not in the APK. tools/navi_pack.py encrypts it
 // (AES-256-GCM) into one file in Supabase Storage under a random name. This function, called by the app over HTTPS with
-// the student's LKS session cookies, opens the LKS dashboard with them; only when it is a signed-in account page does it
+// the student's short LKS session cookies (never the long-lived «remember me» one), opens the LKS dashboard with them; only when it is a signed-in account page does it
 // answer with the pack's address and key. It runs in Yandex Cloud because the university's sites answer only Russian
 // addresses.
 //
@@ -45,6 +45,9 @@ module.exports.handler = async (event) => {
   }
   // a cookie header: printable, no line breaks (nothing else may reach the request to the account)
   if (!cookie || cookie.length > 8192 || !/^[\x20-\x7e]+$/.test(cookie)) return answer(400, { error: "no session" });
+  // The app sends only the short session; a «remember me» cookie (signs in again for months) is never used here.
+  cookie = cookie.split(";").map((c) => c.trim()).filter((c) => c && !c.startsWith("remember_")).join("; ");
+  if (!cookie) return answer(400, { error: "no session" });
   let ok = false;
   try {
     ok = await signedIn(cookie);

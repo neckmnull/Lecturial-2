@@ -34,7 +34,7 @@ import androidx.core.content.edit
 /** The user agreement: accepted once in the first-run setup, and again whenever [VERSION] grows. */
 internal object Terms {
     /** Bump when the text changes in substance: everyone is asked to accept it again. */
-    const val VERSION = 1
+    const val VERSION = 2
     private const val PREFERENCES = "terms"
     private const val ACCEPTED = "accepted_version"
 
@@ -64,6 +64,9 @@ internal object Terms {
             "местоположение на телефоне; карта здания выдаётся только после проверки входа в личный кабинет, " +
             "для этого при загрузке карты cookie сессии передаются функции Lecturial и не хранятся. " +
             "Только с отдельного согласия навигатор может отправлять уровни Wi-Fi в местах здания без имени, номера телефона и времени; это можно выключить в настройках. " +
+            "Только со вторым, тоже отдельным согласием и разрешением на местоположение «Разрешить всегда» телефон во время пары в корпусе " +
+            "делает в фоне до двух сканов Wi-Fi за пару и привязывает их к аудитории пары по расписанию; отправляется так же, без имени, " +
+            "номера телефона и времени, и тоже выключается в настройках. " +
             "Подробно — в разделе «Конфиденциальность» в настройках. " +
             "Принимая соглашение, вы соглашаетесь на такую обработку.",
         "Учётные записи" to

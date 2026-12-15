@@ -27,7 +27,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,7 +46,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -75,6 +73,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -329,9 +328,9 @@ private fun StudyPlanCard(
         StudyPlanUrgency.WithoutDate -> MaterialTheme.colorScheme.secondary
         StudyPlanUrgency.Completed -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val accent by animateColorAsState(targetAccent, tween(220), label = "plan-accent")
-    val cardAlpha by animateFloatAsState(if (plan.isCompleted) 0.66f else 1f, tween(220), label = "plan-alpha")
-    val checkAlpha by animateFloatAsState(if (plan.isCompleted) 1f else 0f, tween(180), label = "plan-check")
+    val accent by animateColorAsState(targetAccent, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "plan-accent")
+    val cardAlpha by animateFloatAsState(if (plan.isCompleted) 0.66f else 1f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "plan-alpha")
+    val checkAlpha by animateFloatAsState(if (plan.isCompleted) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "plan-check")
     Surface(
         onClick = { expanded = !expanded },
         modifier = modifier
@@ -437,21 +436,31 @@ internal fun StudyPlanEditor(
     onSave: (StudyPlan) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
-    var type by remember(plan) { mutableStateOf(plan?.type ?: StudyPlanType.Task) }
-    var title by remember(plan) { mutableStateOf(plan?.title.orEmpty()) }
-    var note by remember(plan) { mutableStateOf(plan?.note.orEmpty()) }
-    var dueDate by remember(plan) { mutableStateOf(plan?.dueDate) }
-    var dueTime by remember(plan) { mutableStateOf(plan?.dueTime) }
-    var endDate by remember(plan) { mutableStateOf(plan?.endDate) }
-    var endTime by remember(plan) { mutableStateOf(plan?.endTime) }
-    var isAllDay by remember(plan) { mutableStateOf(plan?.isAllDay ?: false) }
-    var recurrence by remember(plan) { mutableStateOf(plan?.recurrence ?: StudyPlanRecurrence.None) }
-    var reminderMinutes by remember(plan) { mutableStateOf(plan?.reminderMinutesBefore) }
-    var color by remember(plan) { mutableIntStateOf(plan?.color ?: StudyPlanColors.default) }
+    // Saveable: a theme, font size or language change recreates the screen and must not wipe the form.
+    var type by rememberSaveable(plan) { mutableStateOf(plan?.type ?: StudyPlanType.Task) }
+    var title by rememberSaveable(plan) { mutableStateOf(plan?.title.orEmpty()) }
+    var note by rememberSaveable(plan) { mutableStateOf(plan?.note.orEmpty()) }
+    var dueDate by rememberSaveable(plan) { mutableStateOf(plan?.dueDate) }
+    var dueTime by rememberSaveable(plan) { mutableStateOf(plan?.dueTime) }
+    var endDate by rememberSaveable(plan) { mutableStateOf(plan?.endDate) }
+    var endTime by rememberSaveable(plan) { mutableStateOf(plan?.endTime) }
+    var isAllDay by rememberSaveable(plan) { mutableStateOf(plan?.isAllDay ?: false) }
+    var recurrence by rememberSaveable(plan) { mutableStateOf(plan?.recurrence ?: StudyPlanRecurrence.None) }
+    var reminderMinutes by rememberSaveable(plan) { mutableStateOf(plan?.reminderMinutesBefore) }
+    var color by rememberSaveable(plan) { mutableIntStateOf(plan?.color ?: StudyPlanColors.default) }
+    val initial = remember(plan) {
+        listOf(
+            plan?.type ?: StudyPlanType.Task, plan?.title.orEmpty(), plan?.note.orEmpty(), plan?.dueDate, plan?.dueTime,
+            plan?.endDate, plan?.endTime, plan?.isAllDay ?: false, plan?.recurrence ?: StudyPlanRecurrence.None,
+            plan?.reminderMinutesBefore, plan?.color ?: StudyPlanColors.default,
+        )
+    }
+    val dirty = listOf(type, title, note, dueDate, dueTime, endDate, endTime, isAllDay, recurrence, reminderMinutes, color) != initial
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showEndDatePicker by remember { mutableStateOf(false) }
     var showEndTimePicker by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val isEvent = type == StudyPlanType.Event
     val effectiveEndDate = endDate ?: dueDate
     val validRange = dueDate == null || effectiveEndDate == null || when {
@@ -461,154 +470,168 @@ internal fun StudyPlanEditor(
         else -> endTime!! >= dueTime!!
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (plan == null) "Новый план" else "Изменить план") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StudyPlanType.entries.forEach { option ->
-                        FilterChip(
-                            selected = type == option,
-                            onClick = { type = option },
-                            label = { Text("${option.symbol} ${option.title}") },
-                        )
-                    }
-                }
-                AnimatedContent(
-                    targetState = type,
-                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-                    label = "plan-type-description",
-                ) { selectedType ->
-                    Text(
-                        "${selectedType.symbol} ${selectedType.description}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it.take(100) },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Название") },
-                    singleLine = true,
+    FullScreenFormDialog(
+        title = if (plan == null) "Новый план" else "Изменить план",
+        confirmLabel = "Сохранить",
+        confirmEnabled = title.isNotBlank() && (!isEvent || dueDate != null) && validRange,
+        dirty = dirty,
+        onDismiss = onDismiss,
+        onConfirm = {
+            onSave(
+                StudyPlan(
+                    id = plan?.id ?: UUID.randomUUID().toString(),
+                    type = type,
+                    title = title.trim(),
+                    note = note.trim(),
+                    dueDate = dueDate,
+                    dueTime = dueTime.takeIf { dueDate != null && !isAllDay },
+                    endDate = endDate.takeIf { isEvent },
+                    endTime = endTime.takeIf { isEvent && !isAllDay },
+                    isAllDay = isEvent && isAllDay,
+                    recurrence = recurrence.takeIf { isEvent } ?: StudyPlanRecurrence.None,
+                    reminderMinutesBefore = reminderMinutes.takeIf { isEvent },
+                    color = color,
+                    todoistId = plan?.todoistId,
+                    isCompleted = plan?.isCompleted ?: false,
+                    createdAtMillis = plan?.createdAtMillis ?: System.currentTimeMillis(),
+                    updatedAtMillis = System.currentTimeMillis(),
+                ),
+            )
+        },
+    ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StudyPlanType.entries.forEach { option ->
+                FilterChip(
+                    selected = type == option,
+                    onClick = { type = option },
+                    label = { Text("${option.symbol} ${option.title}") },
                 )
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it.take(300) },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Заметка (необязательно)") },
-                    minLines = 2,
-                    maxLines = 4,
-                )
-                OutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(dueDate?.let { "${if (isEvent) "Начало" else "Срок"}: ${planDateLabel(it)}" } ?: "Добавить дату")
-                }
-                if (dueDate != null && isEvent) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = isAllDay,
-                            onClick = {
-                                isAllDay = !isAllDay
-                                if (isAllDay) { dueTime = null; endTime = null }
-                            },
-                            label = { Text("Весь день") },
-                        )
-                        StudyPlanRecurrence.entries.forEach { option ->
-                            FilterChip(
-                                selected = recurrence == option,
-                                onClick = { recurrence = option },
-                                label = { Text(option.title) },
-                            )
-                        }
-                    }
-                    if (!isAllDay) {
-                        OutlinedButton(onClick = { showTimePicker = true }, modifier = Modifier.fillMaxWidth()) {
-                            Text(dueTime?.let { "Начало: ${it.format(planTimeFormatter)}" } ?: "Добавить время начала")
-                        }
-                    }
-                    OutlinedButton(onClick = { showEndDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(endDate?.let { "Окончание: ${planDateLabel(it)}" } ?: "Добавить дату окончания")
-                    }
-                    if (!isAllDay) {
-                        OutlinedButton(onClick = { showEndTimePicker = true }, modifier = Modifier.fillMaxWidth()) {
-                            Text(endTime?.let { "Время окончания: ${it.format(planTimeFormatter)}" } ?: "Добавить время окончания")
-                        }
-                    }
-                    Text("Локальное уведомление", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(
-                            null to "Нет", 0 to "В момент", 10 to "За 10 мин.",
-                            30 to "За 30 мин.", 60 to "За час", 1440 to "За день",
-                        ).forEach { (minutes, label) ->
-                            FilterChip(
-                                selected = reminderMinutes == minutes,
-                                onClick = { reminderMinutes = minutes },
-                                label = { Text(label) },
-                            )
-                        }
-                    }
-                    Text("Цвет", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StudyPlanColors.values.forEach { option ->
-                            Surface(
-                                modifier = Modifier.size(if (color == option) 34.dp else 30.dp)
-                                    .semantics { contentDescription = "Выбрать цвет события" },
-                                shape = CircleShape,
-                                color = Color(option),
-                                border = if (color == option) androidx.compose.foundation.BorderStroke(
-                                    3.dp, MaterialTheme.colorScheme.onSurface,
-                                ) else null,
-                                onClick = { color = option },
-                            ) {}
-                        }
-                    }
-                    if (!validRange) Text(
-                        "Окончание не может быть раньше начала",
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                } else if (dueDate != null) {
-                    OutlinedButton(onClick = { showTimePicker = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(dueTime?.let { "Время: ${it.format(planTimeFormatter)}" } ?: "Добавить время")
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(onClick = { dueDate = null; dueTime = null }) { Text("Убрать дату") }
-                        if (dueTime != null) TextButton(onClick = { dueTime = null }) { Text("Убрать время") }
-                    }
-                }
-                if (onDelete != null) TextButton(onClick = onDelete) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = title.isNotBlank() && (!isEvent || dueDate != null) && validRange,
-                onClick = {
-                    onSave(
-                        StudyPlan(
-                            id = plan?.id ?: UUID.randomUUID().toString(),
-                            type = type,
-                            title = title.trim(),
-                            note = note.trim(),
-                            dueDate = dueDate,
-                            dueTime = dueTime.takeIf { dueDate != null && !isAllDay },
-                            endDate = endDate.takeIf { isEvent },
-                            endTime = endTime.takeIf { isEvent && !isAllDay },
-                            isAllDay = isEvent && isAllDay,
-                            recurrence = recurrence.takeIf { isEvent } ?: StudyPlanRecurrence.None,
-                            reminderMinutesBefore = reminderMinutes.takeIf { isEvent },
-                            color = color,
-                            todoistId = plan?.todoistId,
-                            isCompleted = plan?.isCompleted ?: false,
-                            createdAtMillis = plan?.createdAtMillis ?: System.currentTimeMillis(),
-                            updatedAtMillis = System.currentTimeMillis(),
-                        ),
+        }
+        val typeFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        AnimatedContent(
+            targetState = type,
+            transitionSpec = { fadeIn(typeFade) togetherWith fadeOut(typeFade) },
+            label = "plan-type-description",
+        ) { selectedType ->
+            Text(
+                "${selectedType.symbol} ${selectedType.description}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        OutlinedTextField(
+            value = title,
+            onValueChange = { title = it.take(100) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Название") },
+            singleLine = true,
+        )
+        OutlinedTextField(
+            value = note,
+            onValueChange = { note = it.take(300) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Заметка (необязательно)") },
+            minLines = 2,
+            maxLines = 4,
+        )
+        OutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(dueDate?.let { "${if (isEvent) "Начало" else "Срок"}: ${planDateLabel(it)}" } ?: "Добавить дату")
+        }
+        if (dueDate != null && isEvent) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = isAllDay,
+                    onClick = {
+                        isAllDay = !isAllDay
+                        if (isAllDay) { dueTime = null; endTime = null }
+                    },
+                    label = { Text("Весь день") },
+                )
+                StudyPlanRecurrence.entries.forEach { option ->
+                    FilterChip(
+                        selected = recurrence == option,
+                        onClick = { recurrence = option },
+                        label = { Text(option.title) },
                     )
-                },
-            ) { Text("Сохранить") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
-    )
+                }
+            }
+            if (!isAllDay) {
+                OutlinedButton(onClick = { showTimePicker = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(dueTime?.let { "Начало: ${it.format(planTimeFormatter)}" } ?: "Добавить время начала")
+                }
+            }
+            OutlinedButton(onClick = { showEndDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(endDate?.let { "Окончание: ${planDateLabel(it)}" } ?: "Добавить дату окончания")
+            }
+            if (!isAllDay) {
+                OutlinedButton(onClick = { showEndTimePicker = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(endTime?.let { "Время окончания: ${it.format(planTimeFormatter)}" } ?: "Добавить время окончания")
+                }
+            }
+            Text("Локальное уведомление", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    null to "Нет", 0 to "В момент", 10 to "За 10 мин.",
+                    30 to "За 30 мин.", 60 to "За час", 1440 to "За день",
+                ).forEach { (minutes, label) ->
+                    FilterChip(
+                        selected = reminderMinutes == minutes,
+                        onClick = { reminderMinutes = minutes },
+                        label = { Text(label) },
+                    )
+                }
+            }
+            Text("Цвет", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StudyPlanColors.values.forEachIndexed { index, option ->
+                    Surface(
+                        modifier = Modifier.size(if (color == option) 34.dp else 30.dp)
+                            .semantics {
+                                contentDescription = "Цвет: ${PlanColorNames.getOrElse(index) { "${index + 1}" }}"
+                                selected = color == option
+                                role = Role.RadioButton
+                            },
+                        shape = CircleShape,
+                        color = Color(option),
+                        border = if (color == option) androidx.compose.foundation.BorderStroke(
+                            3.dp, MaterialTheme.colorScheme.onSurface,
+                        ) else null,
+                        onClick = { color = option },
+                    ) {}
+                }
+            }
+            if (!validRange) Text(
+                "Окончание не может быть раньше начала",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        } else if (dueDate != null) {
+            OutlinedButton(onClick = { showTimePicker = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(dueTime?.let { "Время: ${it.format(planTimeFormatter)}" } ?: "Добавить время")
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = { dueDate = null; dueTime = null }) { Text("Убрать дату") }
+                if (dueTime != null) TextButton(onClick = { dueTime = null }) { Text("Убрать время") }
+            }
+        }
+        if (onDelete != null) TextButton(onClick = { confirmDelete = true }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+    }
+
+    // Plans live only on this phone and there is no undo: deleting asks once (M3 dialogs, destructive action).
+    if (confirmDelete && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Удалить план?") },
+            text = { Text("«${title.trim().ifEmpty { plan?.title.orEmpty() }}» удалится с телефона, вернуть его не получится.") },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = false; onDelete() }) {
+                    Text("Удалить", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Отмена") } },
+        )
+    }
 
     if (showDatePicker) {
         val pickerState = androidx.compose.material3.rememberDatePickerState(
@@ -692,5 +715,8 @@ internal fun StudyPlanEditor(
 private val planDateFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.forLanguageTag("ru"))
 
 private fun planDateLabel(date: LocalDate): String = date.format(planDateFormatter)
+
+/** In the order of [StudyPlanColors.values], for TalkBack. */
+private val PlanColorNames = listOf("синий", "голубой", "зелёный", "коралловый", "фиолетовый", "жёлтый")
 
 internal val planTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
